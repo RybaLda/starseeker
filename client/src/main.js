@@ -7,20 +7,68 @@ document.body.style.margin = "0";
 document.body.style.background = "#000";
 document.body.appendChild(appRoot);
 
-const statusLabel = document.createElement("div");
-statusLabel.textContent = "server: disconnected";
-statusLabel.style.position = "fixed";
-statusLabel.style.top = "12px";
-statusLabel.style.left = "12px";
-statusLabel.style.padding = "6px 10px";
-statusLabel.style.fontFamily = "monospace";
-statusLabel.style.fontSize = "12px";
-statusLabel.style.color = "#d9f7ff";
-statusLabel.style.background = "rgba(12, 23, 34, 0.7)";
-statusLabel.style.border = "1px solid rgba(130, 182, 225, 0.45)";
-statusLabel.style.borderRadius = "6px";
-statusLabel.style.zIndex = "10";
-document.body.appendChild(statusLabel);
+const hudPanel = document.createElement("div");
+hudPanel.id = "hud-panel";
+hudPanel.style.position = "fixed";
+hudPanel.style.top = "12px";
+hudPanel.style.left = "12px";
+hudPanel.style.padding = "8px 12px";
+hudPanel.style.fontFamily = "monospace";
+hudPanel.style.fontSize = "12px";
+hudPanel.style.lineHeight = "1.45";
+hudPanel.style.color = "#d9f7ff";
+hudPanel.style.whiteSpace = "pre";
+hudPanel.style.background = "rgba(12, 23, 34, 0.72)";
+hudPanel.style.border = "1px solid rgba(130, 182, 225, 0.45)";
+hudPanel.style.borderRadius = "6px";
+hudPanel.style.zIndex = "10";
+document.body.appendChild(hudPanel);
+
+const controlsHint = document.createElement("div");
+controlsHint.id = "controls-hint";
+controlsHint.textContent =
+  "W/S thrust  A/D yaw  Arrows pitch  Q/E roll  Shift boost  Space brake";
+controlsHint.style.position = "fixed";
+controlsHint.style.left = "12px";
+controlsHint.style.bottom = "12px";
+controlsHint.style.padding = "6px 10px";
+controlsHint.style.fontFamily = "monospace";
+controlsHint.style.fontSize = "11px";
+controlsHint.style.color = "#9bc3e2";
+controlsHint.style.background = "rgba(12, 23, 34, 0.62)";
+controlsHint.style.border = "1px solid rgba(130, 182, 225, 0.35)";
+controlsHint.style.borderRadius = "6px";
+controlsHint.style.zIndex = "10";
+document.body.appendChild(controlsHint);
+
+const homeMarker = document.createElement("div");
+homeMarker.id = "home-marker";
+homeMarker.style.position = "fixed";
+homeMarker.style.display = "none";
+homeMarker.style.transform = "translate(-50%, -50%)";
+homeMarker.style.padding = "4px 8px";
+homeMarker.style.border = "1px solid rgba(140, 204, 255, 0.65)";
+homeMarker.style.borderRadius = "8px";
+homeMarker.style.background = "rgba(11, 23, 34, 0.8)";
+homeMarker.style.color = "#bce9ff";
+homeMarker.style.pointerEvents = "none";
+homeMarker.style.fontFamily = "monospace";
+homeMarker.style.fontSize = "11px";
+homeMarker.style.lineHeight = "1.2";
+homeMarker.style.zIndex = "11";
+
+const homeArrow = document.createElement("div");
+homeArrow.textContent = "▲";
+homeArrow.style.fontSize = "13px";
+homeArrow.style.textAlign = "center";
+homeArrow.style.transformOrigin = "50% 50%";
+
+const homeLabel = document.createElement("div");
+homeLabel.textContent = "HOME";
+homeLabel.style.marginTop = "2px";
+homeLabel.style.textAlign = "center";
+homeMarker.append(homeArrow, homeLabel);
+document.body.appendChild(homeMarker);
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -33,66 +81,343 @@ const camera = new THREE.PerspectiveCamera(
   70,
   window.innerWidth / window.innerHeight,
   0.1,
-  200
+  1200
 );
-camera.position.set(0, 1.8, 6.5);
+camera.position.set(0, 2.4, 10);
 
-const light = new THREE.DirectionalLight(0xffffff, 1.2);
-light.position.set(4, 7, 2);
-scene.add(light);
-scene.add(new THREE.AmbientLight(0x556677, 0.6));
+const keyLight = new THREE.DirectionalLight(0xd7e9ff, 0.82);
+keyLight.position.set(4, 6, 2);
+scene.add(keyLight);
 
-const starCount = 800;
-const starPositions = new Float32Array(starCount * 3);
-for (let i = 0; i < starCount; i += 1) {
-  const index = i * 3;
-  starPositions[index] = (Math.random() - 0.5) * 120;
-  starPositions[index + 1] = (Math.random() - 0.5) * 120;
-  starPositions[index + 2] = (Math.random() - 0.5) * 120;
+const fillLight = new THREE.HemisphereLight(0x5b7ca0, 0x08111a, 0.56);
+scene.add(fillLight);
+
+const rimLight = new THREE.DirectionalLight(0x7dbaff, 0.28);
+rimLight.position.set(-5, 2, -4);
+scene.add(rimLight);
+
+const station = new THREE.Group();
+
+const stationCore = new THREE.Mesh(
+  new THREE.CylinderGeometry(1.2, 1.2, 1.8, 8),
+  new THREE.MeshStandardMaterial({
+    color: 0x3a7fab,
+    flatShading: true
+  })
+);
+stationCore.position.y = 0.9;
+station.add(stationCore);
+
+const stationRing = new THREE.Mesh(
+  new THREE.TorusGeometry(2.6, 0.16, 10, 28),
+  new THREE.MeshStandardMaterial({
+    color: 0x25465f,
+    flatShading: true
+  })
+);
+stationRing.rotation.x = Math.PI / 2;
+stationRing.position.y = 1.1;
+station.add(stationRing);
+
+const stationBeacon = new THREE.Mesh(
+  new THREE.ConeGeometry(0.3, 0.8, 6),
+  new THREE.MeshStandardMaterial({
+    color: 0x8cd6ff,
+    flatShading: true
+  })
+);
+stationBeacon.position.y = 2.2;
+station.add(stationBeacon);
+scene.add(station);
+
+const ship = new THREE.Group();
+
+const shipBody = new THREE.Mesh(
+  new THREE.BoxGeometry(0.8, 0.32, 1.7),
+  new THREE.MeshStandardMaterial({
+    color: 0x78beff,
+    flatShading: true
+  })
+);
+ship.add(shipBody);
+
+const shipCockpit = new THREE.Mesh(
+  new THREE.BoxGeometry(0.45, 0.2, 0.55),
+  new THREE.MeshStandardMaterial({
+    color: 0xc8eeff,
+    flatShading: true
+  })
+);
+shipCockpit.position.set(0, 0.2, 0.2);
+ship.add(shipCockpit);
+
+const leftWing = new THREE.Mesh(
+  new THREE.BoxGeometry(1.2, 0.05, 0.45),
+  new THREE.MeshStandardMaterial({
+    color: 0x3a86c9,
+    flatShading: true
+  })
+);
+leftWing.position.set(-0.75, -0.02, 0);
+ship.add(leftWing);
+
+const rightWing = leftWing.clone();
+rightWing.position.x = 0.75;
+ship.add(rightWing);
+
+ship.position.set(0, 1.2, 14);
+scene.add(ship);
+
+const HOME_POINT = station.position.clone();
+const HOME_MARKER_RADIUS = 10000;
+const projectedHome = new THREE.Vector3();
+
+function wrapToSpan(value, span, halfSpan) {
+  return ((((value + halfSpan) % span) + span) % span) - halfSpan;
 }
 
-const starsGeometry = new THREE.BufferGeometry();
-starsGeometry.setAttribute(
-  "position",
-  new THREE.BufferAttribute(starPositions, 3)
-);
+function createStarLayer({ count, span, size, color, opacity, parallax }) {
+  const base = new Float32Array(count * 3);
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    const index = i * 3;
+    base[index] = (Math.random() - 0.5) * span;
+    base[index + 1] = (Math.random() - 0.5) * span;
+    base[index + 2] = (Math.random() - 0.5) * span;
+    positions[index] = base[index];
+    positions[index + 1] = base[index + 1];
+    positions[index + 2] = base[index + 2];
+  }
 
-const starsMaterial = new THREE.PointsMaterial({
-  color: 0xb8e9ff,
-  size: 0.18,
-  sizeAttenuation: true
+  const geometry = new THREE.BufferGeometry();
+  const attribute = new THREE.BufferAttribute(positions, 3);
+  geometry.setAttribute("position", attribute);
+
+  const material = new THREE.PointsMaterial({
+    color,
+    size,
+    transparent: true,
+    opacity,
+    depthWrite: false,
+    sizeAttenuation: true
+  });
+
+  const points = new THREE.Points(geometry, material);
+  scene.add(points);
+
+  return {
+    points,
+    attribute,
+    base,
+    positions,
+    span,
+    halfSpan: span / 2,
+    parallax
+  };
+}
+
+const starLayers = [
+  createStarLayer({
+    count: 1800,
+    span: 420,
+    size: 0.16,
+    color: 0x87b9dd,
+    opacity: 0.45,
+    parallax: 0.2
+  }),
+  createStarLayer({
+    count: 1300,
+    span: 310,
+    size: 0.18,
+    color: 0xa8d8f6,
+    opacity: 0.65,
+    parallax: 0.45
+  }),
+  createStarLayer({
+    count: 900,
+    span: 220,
+    size: 0.22,
+    color: 0xd5f1ff,
+    opacity: 0.85,
+    parallax: 0.82
+  })
+];
+
+function updateStarLayers(anchor) {
+  for (let layerIndex = 0; layerIndex < starLayers.length; layerIndex += 1) {
+    const layer = starLayers[layerIndex];
+    const shiftX = -anchor.x * layer.parallax;
+    const shiftY = -anchor.y * layer.parallax;
+    const shiftZ = -anchor.z * layer.parallax;
+
+    for (let i = 0; i < layer.positions.length; i += 3) {
+      layer.positions[i] = wrapToSpan(
+        layer.base[i] + shiftX,
+        layer.span,
+        layer.halfSpan
+      );
+      layer.positions[i + 1] = wrapToSpan(
+        layer.base[i + 1] + shiftY,
+        layer.span,
+        layer.halfSpan
+      );
+      layer.positions[i + 2] = wrapToSpan(
+        layer.base[i + 2] + shiftZ,
+        layer.span,
+        layer.halfSpan
+      );
+    }
+
+    layer.attribute.needsUpdate = true;
+    layer.points.position.copy(anchor);
+  }
+}
+
+const flightState = {
+  cargo: 0,
+  score: 0,
+  serverConnected: false,
+  boostCooldown: 0
+};
+
+const velocity = new THREE.Vector3(0, 0, 0);
+const localForward = new THREE.Vector3(0, 0, -1);
+const localUp = new THREE.Vector3(0, 1, 0);
+const localRight = new THREE.Vector3(1, 0, 0);
+const forwardVector = new THREE.Vector3();
+const cameraOffset = new THREE.Vector3();
+const cameraTargetPosition = new THREE.Vector3();
+const cameraLookTarget = new THREE.Vector3();
+const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
+
+const pressed = {
+  KeyW: false,
+  KeyS: false,
+  KeyA: false,
+  KeyD: false,
+  KeyQ: false,
+  KeyE: false,
+  ArrowUp: false,
+  ArrowDown: false,
+  Space: false
+};
+
+let boostRequested = false;
+
+const controls = [
+  "KeyW",
+  "KeyS",
+  "KeyA",
+  "KeyD",
+  "KeyQ",
+  "KeyE",
+  "ArrowUp",
+  "ArrowDown",
+  "Space",
+  "ShiftLeft",
+  "ShiftRight"
+];
+
+window.addEventListener("keydown", (event) => {
+  if (Object.prototype.hasOwnProperty.call(pressed, event.code)) {
+    pressed[event.code] = true;
+  }
+
+  if ((event.code === "ShiftLeft" || event.code === "ShiftRight") && !event.repeat) {
+    boostRequested = true;
+  }
+
+  if (controls.includes(event.code)) {
+    event.preventDefault();
+  }
 });
-const stars = new THREE.Points(starsGeometry, starsMaterial);
-scene.add(stars);
 
-const marker = new THREE.Mesh(
-  new THREE.IcosahedronGeometry(1, 0),
-  new THREE.MeshStandardMaterial({
-    color: 0x58c7ff,
-    flatShading: true
-  })
-);
-scene.add(marker);
+window.addEventListener("keyup", (event) => {
+  if (Object.prototype.hasOwnProperty.call(pressed, event.code)) {
+    pressed[event.code] = false;
+  }
+});
 
-const markerRing = new THREE.Mesh(
-  new THREE.TorusGeometry(1.7, 0.06, 12, 36),
-  new THREE.MeshStandardMaterial({
-    color: 0x204f79,
-    flatShading: true
-  })
-);
-markerRing.rotation.x = Math.PI / 2;
-scene.add(markerRing);
+window.addEventListener("blur", () => {
+  Object.keys(pressed).forEach((code) => {
+    pressed[code] = false;
+  });
+});
 
-function updateServerStatus(connected) {
-  if (connected) {
-    statusLabel.textContent = "server: connected";
-    statusLabel.style.color = "#8ff3c5";
+function updateHud() {
+  const serverStatus = flightState.serverConnected
+    ? "connected"
+    : "disconnected";
+  orientationEuler.setFromQuaternion(ship.quaternion, "YXZ");
+  const pitchDeg = THREE.MathUtils.radToDeg(orientationEuler.x);
+  const rollDeg = THREE.MathUtils.radToDeg(orientationEuler.z);
+  hudPanel.textContent = [
+    `Speed: ${velocity.length().toFixed(1)}`,
+    `Cargo: ${flightState.cargo}`,
+    `Score: ${flightState.score}`,
+    `Pitch: ${pitchDeg.toFixed(1)} deg`,
+    `Roll: ${rollDeg.toFixed(1)} deg`,
+    `Server: ${serverStatus}`
+  ].join("\n");
+}
+
+function updateHomeMarker() {
+  const distance = ship.position.distanceTo(HOME_POINT);
+  if (distance > HOME_MARKER_RADIUS) {
+    homeMarker.style.display = "none";
     return;
   }
 
-  statusLabel.textContent = "server: disconnected";
-  statusLabel.style.color = "#ffd7d7";
+  projectedHome.copy(HOME_POINT).project(camera);
+  if (
+    !Number.isFinite(projectedHome.x) ||
+    !Number.isFinite(projectedHome.y) ||
+    !Number.isFinite(projectedHome.z)
+  ) {
+    homeMarker.style.display = "none";
+    return;
+  }
+
+  let markerX = projectedHome.x;
+  let markerY = projectedHome.y;
+  if (projectedHome.z < 0) {
+    markerX = -markerX;
+    markerY = -markerY;
+  }
+
+  const marginX = 0.9;
+  const marginY = 0.82;
+  const offscreen =
+    projectedHome.z <= 0 ||
+    projectedHome.z >= 1 ||
+    Math.abs(markerX) > marginX ||
+    Math.abs(markerY) > marginY;
+
+  if (offscreen) {
+    const absX = Math.abs(markerX) || 0.0001;
+    const absY = Math.abs(markerY) || 0.0001;
+    const edgeScale = Math.min(marginX / absX, marginY / absY);
+    markerX *= edgeScale;
+    markerY *= edgeScale;
+
+    const angleRad = Math.atan2(markerY, markerX);
+    homeArrow.textContent = "▲";
+    homeArrow.style.transform = `rotate(${angleRad + Math.PI / 2}rad)`;
+  } else {
+    homeArrow.textContent = "◆";
+    homeArrow.style.transform = "none";
+  }
+
+  const screenX = (markerX * 0.5 + 0.5) * window.innerWidth;
+  const screenY = (-markerY * 0.5 + 0.5) * window.innerHeight;
+  homeMarker.style.left = `${screenX}px`;
+  homeMarker.style.top = `${screenY}px`;
+  homeLabel.textContent = `HOME ${Math.round(distance)}u`;
+  homeMarker.style.display = "block";
+}
+
+function updateServerStatus(connected) {
+  flightState.serverConnected = connected;
 }
 
 let socket;
@@ -116,11 +441,75 @@ function connectToServer() {
 
 connectToServer();
 
+const clock = new THREE.Clock();
+
 function animate() {
-  marker.rotation.y += 0.008;
-  marker.rotation.x += 0.003;
-  markerRing.rotation.z += 0.004;
-  stars.rotation.y += 0.0002;
+  const dt = Math.min(clock.getDelta(), 0.05);
+
+  const yawRate = 1.8;
+  const pitchRate = 1.45;
+  const rollRate = 2.15;
+
+  const yawInput = (pressed.KeyA ? 1 : 0) + (pressed.KeyD ? -1 : 0);
+  const pitchInput = (pressed.ArrowUp ? 1 : 0) + (pressed.ArrowDown ? -1 : 0);
+  const rollInput = (pressed.KeyQ ? -1 : 0) + (pressed.KeyE ? 1 : 0);
+
+  if (yawInput !== 0) {
+    ship.rotateOnAxis(localUp, yawInput * yawRate * dt);
+  }
+  if (pitchInput !== 0) {
+    ship.rotateOnAxis(localRight, pitchInput * pitchRate * dt);
+  }
+  if (rollInput !== 0) {
+    ship.rotateOnAxis(localForward, rollInput * rollRate * dt);
+  }
+  ship.quaternion.normalize();
+
+  forwardVector.copy(localForward).applyQuaternion(ship.quaternion).normalize();
+
+  const acceleration = 16;
+  const reverseAcceleration = 10;
+  if (pressed.KeyW) {
+    velocity.addScaledVector(forwardVector, acceleration * dt);
+  }
+  if (pressed.KeyS) {
+    velocity.addScaledVector(forwardVector, -reverseAcceleration * dt);
+  }
+
+  if (pressed.Space) {
+    velocity.multiplyScalar(Math.exp(-7.2 * dt));
+  }
+
+  if (flightState.boostCooldown > 0) {
+    flightState.boostCooldown = Math.max(0, flightState.boostCooldown - dt);
+  }
+
+  if (boostRequested && flightState.boostCooldown <= 0) {
+    velocity.addScaledVector(forwardVector, 10.5);
+    flightState.boostCooldown = 1.15;
+  }
+  boostRequested = false;
+
+  velocity.multiplyScalar(Math.exp(-0.95 * dt));
+  const maxSpeed = 38;
+  if (velocity.length() > maxSpeed) {
+    velocity.setLength(maxSpeed);
+  }
+
+  ship.position.addScaledVector(velocity, dt);
+
+  cameraOffset.set(0, 2.8, 8.2).applyQuaternion(ship.quaternion);
+  cameraTargetPosition.copy(ship.position).add(cameraOffset);
+  camera.position.lerp(cameraTargetPosition, 1 - Math.exp(-6.5 * dt));
+  cameraLookTarget.copy(ship.position).addScaledVector(forwardVector, 4);
+  camera.lookAt(cameraLookTarget);
+
+  station.rotation.y += 0.0026 * dt * 60;
+  stationRing.rotation.z += 0.0016 * dt * 60;
+
+  updateStarLayers(camera.position);
+  updateHomeMarker();
+  updateHud();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
@@ -132,4 +521,3 @@ window.addEventListener("resize", () => {
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
-
