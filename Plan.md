@@ -6,14 +6,16 @@
 ## M1. Bootstrap: пустой проект запускается
 **Acceptance criteria**
 - Инициализированы клиент (`Vite + Three.js`) и сервер (`Node.js + ws`) в одном репозитории.
-- Есть базовые npm-скрипты: `dev`, `build`, `lint` (или `check`), `test` (если добавлен).
+- В корне есть npm-скрипты: `dev` (клиент + сервер), `build` (сборка клиента + проверка сервера), `check` (проверка сервера).
 - Локальный запуск поднимает клиент и сервер без ошибок.
+- Клиент подключается к `ws://localhost:8081` и показывает статус подключения.
 
 **Validation commands**
 ```bash
 npm install
 npm run dev
 npm run build
+npm run check
 ```
 
 ## M2. Базовая 3D-сцена и локальный полёт
@@ -124,4 +126,3 @@ npm run build
 npm run dev
 npm run build
 ```
-
