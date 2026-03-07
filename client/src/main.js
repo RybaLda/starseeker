@@ -169,6 +169,45 @@ ship.position.set(0, 1.2, 14);
 ship.quaternion.set(0, 0, 0, 1);
 scene.add(ship);
 
+function createRemoteShipMesh() {
+  const remoteShip = new THREE.Group();
+
+  const remoteBody = new THREE.Mesh(
+    new THREE.BoxGeometry(0.8, 0.32, 1.7),
+    new THREE.MeshStandardMaterial({
+      color: 0xffa85b,
+      flatShading: true
+    })
+  );
+  remoteShip.add(remoteBody);
+
+  const remoteCockpit = new THREE.Mesh(
+    new THREE.BoxGeometry(0.45, 0.2, 0.55),
+    new THREE.MeshStandardMaterial({
+      color: 0xffddb9,
+      flatShading: true
+    })
+  );
+  remoteCockpit.position.set(0, 0.2, 0.2);
+  remoteShip.add(remoteCockpit);
+
+  const remoteLeftWing = new THREE.Mesh(
+    new THREE.BoxGeometry(1.2, 0.05, 0.45),
+    new THREE.MeshStandardMaterial({
+      color: 0xd97d34,
+      flatShading: true
+    })
+  );
+  remoteLeftWing.position.set(-0.75, -0.02, 0);
+  remoteShip.add(remoteLeftWing);
+
+  const remoteRightWing = remoteLeftWing.clone();
+  remoteRightWing.position.x = 0.75;
+  remoteShip.add(remoteRightWing);
+
+  return remoteShip;
+}
+
 const HOME_POINT = station.position.clone();
 const HOME_MARKER_RADIUS = 10000;
 const projectedHome = new THREE.Vector3();
@@ -284,6 +323,9 @@ const flightState = {
 const INTERPOLATION_DELAY_MS = 100;
 const SNAPSHOT_BUFFER_SIZE = 5;
 const snapshotBuffer = [];
+const REMOTE_INTERPOLATION_DELAY_MS = 130;
+const REMOTE_BUFFER_SIZE = 5;
+const remotePlayers = new Map();
 
 const serverVelocity = new THREE.Vector3(0, 0, 0);
 const localForward = new THREE.Vector3(0, 0, -1);
@@ -295,6 +337,9 @@ const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
 const interpolationPosition = new THREE.Vector3();
 const interpolationVelocity = new THREE.Vector3();
 const interpolationQuaternion = new THREE.Quaternion();
+const remoteInterpolationPosition = new THREE.Vector3();
+const remoteInterpolationVelocity = new THREE.Vector3();
+const remoteInterpolationQuaternion = new THREE.Quaternion();
 
 const inputKeys = {
   w: false,
@@ -445,36 +490,34 @@ function parseSnapshotPlayerState(snapshotTime, playerState) {
   };
 }
 
-function pushSnapshot(snapshotTime, playerState) {
+function pushStateToBuffer(buffer, maxSize, snapshotTime, playerState) {
   const parsedState = parseSnapshotPlayerState(snapshotTime, playerState);
-  const lastSnapshot = snapshotBuffer[snapshotBuffer.length - 1];
+  const lastSnapshot = buffer[buffer.length - 1];
 
   if (lastSnapshot && parsedState.t < lastSnapshot.t) {
-    snapshotBuffer.push(parsedState);
-    snapshotBuffer.sort((left, right) => left.t - right.t);
+    buffer.push(parsedState);
+    buffer.sort((left, right) => left.t - right.t);
   } else if (lastSnapshot && parsedState.t === lastSnapshot.t) {
-    snapshotBuffer[snapshotBuffer.length - 1] = parsedState;
+    buffer[buffer.length - 1] = parsedState;
   } else {
-    snapshotBuffer.push(parsedState);
+    buffer.push(parsedState);
   }
 
-  while (snapshotBuffer.length > SNAPSHOT_BUFFER_SIZE) {
-    snapshotBuffer.shift();
+  while (buffer.length > maxSize) {
+    buffer.shift();
   }
 }
 
-function applySmoothedSnapshotState(nowMs, dt) {
-  if (snapshotBuffer.length === 0) {
-    return;
+function sampleStateFromBuffer(buffer, renderTime, outPos, outQuat, outVel) {
+  if (buffer.length === 0) {
+    return "empty";
   }
 
-  const renderTime = nowMs - INTERPOLATION_DELAY_MS;
   let fromSnapshot = null;
   let toSnapshot = null;
-
-  for (let i = 0; i < snapshotBuffer.length - 1; i += 1) {
-    const left = snapshotBuffer[i];
-    const right = snapshotBuffer[i + 1];
+  for (let i = 0; i < buffer.length - 1; i += 1) {
+    const left = buffer[i];
+    const right = buffer[i + 1];
     if (left.t <= renderTime && renderTime <= right.t) {
       fromSnapshot = left;
       toSnapshot = right;
@@ -482,7 +525,6 @@ function applySmoothedSnapshotState(nowMs, dt) {
     }
   }
 
-  let useSmoothCatchup = false;
   if (fromSnapshot && toSnapshot) {
     const segment = Math.max(1, toSnapshot.t - fromSnapshot.t);
     const alpha = THREE.MathUtils.clamp(
@@ -490,26 +532,109 @@ function applySmoothedSnapshotState(nowMs, dt) {
       0,
       1
     );
-
-    interpolationPosition.copy(fromSnapshot.pos).lerp(toSnapshot.pos, alpha);
-    interpolationQuaternion.copy(fromSnapshot.quat).slerp(toSnapshot.quat, alpha);
-    interpolationVelocity.copy(fromSnapshot.vel).lerp(toSnapshot.vel, alpha);
-  } else if (renderTime < snapshotBuffer[0].t) {
-    interpolationPosition.copy(snapshotBuffer[0].pos);
-    interpolationQuaternion.copy(snapshotBuffer[0].quat);
-    interpolationVelocity.copy(snapshotBuffer[0].vel);
-    useSmoothCatchup = true;
-  } else {
-    const latest = snapshotBuffer[snapshotBuffer.length - 1];
-    interpolationPosition.copy(latest.pos);
-    interpolationQuaternion.copy(latest.quat);
-    interpolationVelocity.copy(latest.vel);
-    useSmoothCatchup = true;
+    outPos.copy(fromSnapshot.pos).lerp(toSnapshot.pos, alpha);
+    outQuat.copy(fromSnapshot.quat).slerp(toSnapshot.quat, alpha);
+    outVel.copy(fromSnapshot.vel).lerp(toSnapshot.vel, alpha);
+    outQuat.normalize();
+    return "interpolated";
   }
 
-  interpolationQuaternion.normalize();
+  if (renderTime < buffer[0].t) {
+    outPos.copy(buffer[0].pos);
+    outQuat.copy(buffer[0].quat);
+    outVel.copy(buffer[0].vel);
+    outQuat.normalize();
+    return "catchup";
+  }
 
-  if (useSmoothCatchup) {
+  const latest = buffer[buffer.length - 1];
+  outPos.copy(latest.pos);
+  outQuat.copy(latest.quat);
+  outVel.copy(latest.vel);
+  outQuat.normalize();
+  return "catchup";
+}
+
+function ensureRemotePlayerState(playerId) {
+  let remoteState = remotePlayers.get(playerId);
+  if (remoteState) {
+    return remoteState;
+  }
+
+  const remoteShip = createRemoteShipMesh();
+  remoteShip.visible = false;
+  scene.add(remoteShip);
+
+  remoteState = {
+    ship: remoteShip,
+    buffer: [],
+    velocity: new THREE.Vector3(0, 0, 0),
+    initialized: false
+  };
+  remotePlayers.set(playerId, remoteState);
+  return remoteState;
+}
+
+function removeRemotePlayerState(playerId) {
+  const remoteState = remotePlayers.get(playerId);
+  if (!remoteState) {
+    return;
+  }
+
+  scene.remove(remoteState.ship);
+  remotePlayers.delete(playerId);
+}
+
+function clearRemotePlayers() {
+  const remoteIds = Array.from(remotePlayers.keys());
+  for (let i = 0; i < remoteIds.length; i += 1) {
+    removeRemotePlayerState(remoteIds[i]);
+  }
+}
+
+function syncRemotePlayersFromSnapshot(snapshotTime, playersById, localPlayerId) {
+  const seenRemoteIds = new Set();
+  const playerIds = Object.keys(playersById);
+
+  for (let i = 0; i < playerIds.length; i += 1) {
+    const playerId = playerIds[i];
+    if (playerId === localPlayerId) {
+      continue;
+    }
+
+    seenRemoteIds.add(playerId);
+    const remoteState = ensureRemotePlayerState(playerId);
+    pushStateToBuffer(
+      remoteState.buffer,
+      REMOTE_BUFFER_SIZE,
+      snapshotTime,
+      playersById[playerId]
+    );
+  }
+
+  const existingRemoteIds = Array.from(remotePlayers.keys());
+  for (let i = 0; i < existingRemoteIds.length; i += 1) {
+    const remoteId = existingRemoteIds[i];
+    if (seenRemoteIds.has(remoteId)) {
+      continue;
+    }
+    removeRemotePlayerState(remoteId);
+  }
+}
+
+function applySmoothedSnapshotState(nowMs, dt) {
+  const mode = sampleStateFromBuffer(
+    snapshotBuffer,
+    nowMs - INTERPOLATION_DELAY_MS,
+    interpolationPosition,
+    interpolationQuaternion,
+    interpolationVelocity
+  );
+  if (mode === "empty") {
+    return;
+  }
+
+  if (mode === "catchup") {
     const catchupPos = 1 - Math.exp(-16 * dt);
     const catchupRot = 1 - Math.exp(-18 * dt);
     const catchupVel = 1 - Math.exp(-14 * dt);
@@ -522,6 +647,48 @@ function applySmoothedSnapshotState(nowMs, dt) {
   ship.position.copy(interpolationPosition);
   ship.quaternion.copy(interpolationQuaternion);
   serverVelocity.copy(interpolationVelocity);
+}
+
+function applyRemotePlayersInterpolation(nowMs, dt) {
+  const renderTime = nowMs - REMOTE_INTERPOLATION_DELAY_MS;
+  const remoteStates = Array.from(remotePlayers.values());
+
+  for (let i = 0; i < remoteStates.length; i += 1) {
+    const remoteState = remoteStates[i];
+    const mode = sampleStateFromBuffer(
+      remoteState.buffer,
+      renderTime,
+      remoteInterpolationPosition,
+      remoteInterpolationQuaternion,
+      remoteInterpolationVelocity
+    );
+    if (mode === "empty") {
+      continue;
+    }
+
+    if (!remoteState.initialized) {
+      remoteState.ship.position.copy(remoteInterpolationPosition);
+      remoteState.ship.quaternion.copy(remoteInterpolationQuaternion);
+      remoteState.velocity.copy(remoteInterpolationVelocity);
+      remoteState.ship.visible = true;
+      remoteState.initialized = true;
+      continue;
+    }
+
+    if (mode === "catchup") {
+      const catchupPos = 1 - Math.exp(-14 * dt);
+      const catchupRot = 1 - Math.exp(-16 * dt);
+      const catchupVel = 1 - Math.exp(-12 * dt);
+      remoteState.ship.position.lerp(remoteInterpolationPosition, catchupPos);
+      remoteState.ship.quaternion.slerp(remoteInterpolationQuaternion, catchupRot);
+      remoteState.velocity.lerp(remoteInterpolationVelocity, catchupVel);
+      continue;
+    }
+
+    remoteState.ship.position.copy(remoteInterpolationPosition);
+    remoteState.ship.quaternion.copy(remoteInterpolationQuaternion);
+    remoteState.velocity.copy(remoteInterpolationVelocity);
+  }
 }
 
 function recomputeInputState() {
@@ -559,6 +726,7 @@ function connectToServer() {
   socket.addEventListener("open", () => {
     updateServerStatus(true);
     snapshotBuffer.length = 0;
+    clearRemotePlayers();
     sendInputState();
   });
 
@@ -590,13 +758,15 @@ function connectToServer() {
       const snapshotTime = Number.isFinite(parsedSnapshotTime)
         ? parsedSnapshotTime
         : Date.now();
-      pushSnapshot(snapshotTime, myPlayer);
+      pushStateToBuffer(snapshotBuffer, SNAPSHOT_BUFFER_SIZE, snapshotTime, myPlayer);
+      syncRemotePlayersFromSnapshot(snapshotTime, players, flightState.playerId);
     }
   });
 
   socket.addEventListener("close", () => {
     updateServerStatus(false);
     snapshotBuffer.length = 0;
+    clearRemotePlayers();
     window.setTimeout(connectToServer, 1500);
   });
 
@@ -660,7 +830,9 @@ const clock = new THREE.Clock();
 
 function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
-  applySmoothedSnapshotState(Date.now(), dt);
+  const nowMs = Date.now();
+  applySmoothedSnapshotState(nowMs, dt);
+  applyRemotePlayersInterpolation(nowMs, dt);
 
   forwardVector.copy(localForward).applyQuaternion(ship.quaternion).normalize();
 
