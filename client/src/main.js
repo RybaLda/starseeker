@@ -166,6 +166,7 @@ rightWing.position.x = 0.75;
 ship.add(rightWing);
 
 ship.position.set(0, 1.2, 14);
+ship.quaternion.set(0, 0, 0, 1);
 scene.add(ship);
 
 const HOME_POINT = station.position.clone();
@@ -277,20 +278,38 @@ const flightState = {
   cargo: 0,
   score: 0,
   serverConnected: false,
-  boostCooldown: 0
+  playerId: null
 };
 
-const velocity = new THREE.Vector3(0, 0, 0);
+const INTERPOLATION_DELAY_MS = 100;
+const SNAPSHOT_BUFFER_SIZE = 5;
+const snapshotBuffer = [];
+
+const serverVelocity = new THREE.Vector3(0, 0, 0);
 const localForward = new THREE.Vector3(0, 0, -1);
-const localUp = new THREE.Vector3(0, 1, 0);
-const localRight = new THREE.Vector3(1, 0, 0);
 const forwardVector = new THREE.Vector3();
 const cameraOffset = new THREE.Vector3();
 const cameraTargetPosition = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
+const interpolationPosition = new THREE.Vector3();
+const interpolationVelocity = new THREE.Vector3();
+const interpolationQuaternion = new THREE.Quaternion();
 
-const pressed = {
+const inputKeys = {
+  w: false,
+  s: false,
+  a: false,
+  d: false,
+  q: false,
+  e: false,
+  up: false,
+  down: false,
+  shift: false,
+  space: false
+};
+
+const physicalPressed = {
   KeyW: false,
   KeyS: false,
   KeyA: false,
@@ -299,50 +318,12 @@ const pressed = {
   KeyE: false,
   ArrowUp: false,
   ArrowDown: false,
+  ShiftLeft: false,
+  ShiftRight: false,
   Space: false
 };
 
-let boostRequested = false;
-
-const controls = [
-  "KeyW",
-  "KeyS",
-  "KeyA",
-  "KeyD",
-  "KeyQ",
-  "KeyE",
-  "ArrowUp",
-  "ArrowDown",
-  "Space",
-  "ShiftLeft",
-  "ShiftRight"
-];
-
-window.addEventListener("keydown", (event) => {
-  if (Object.prototype.hasOwnProperty.call(pressed, event.code)) {
-    pressed[event.code] = true;
-  }
-
-  if ((event.code === "ShiftLeft" || event.code === "ShiftRight") && !event.repeat) {
-    boostRequested = true;
-  }
-
-  if (controls.includes(event.code)) {
-    event.preventDefault();
-  }
-});
-
-window.addEventListener("keyup", (event) => {
-  if (Object.prototype.hasOwnProperty.call(pressed, event.code)) {
-    pressed[event.code] = false;
-  }
-});
-
-window.addEventListener("blur", () => {
-  Object.keys(pressed).forEach((code) => {
-    pressed[code] = false;
-  });
-});
+const controlKeyCodes = Object.keys(physicalPressed);
 
 function updateHud() {
   const serverStatus = flightState.serverConnected
@@ -352,7 +333,7 @@ function updateHud() {
   const pitchDeg = THREE.MathUtils.radToDeg(orientationEuler.x);
   const rollDeg = THREE.MathUtils.radToDeg(orientationEuler.z);
   hudPanel.textContent = [
-    `Speed: ${velocity.length().toFixed(1)}`,
+    `Speed: ${serverVelocity.length().toFixed(1)}`,
     `Cargo: ${flightState.cargo}`,
     `Score: ${flightState.score}`,
     `Pitch: ${pitchDeg.toFixed(1)} deg`,
@@ -422,15 +403,200 @@ function updateServerStatus(connected) {
 
 let socket;
 
+function sendInputState() {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    return;
+  }
+
+  socket.send(
+    JSON.stringify({
+      type: "input",
+      keys: inputKeys
+    })
+  );
+}
+
+function parseSnapshotPlayerState(snapshotTime, playerState) {
+  const pos = playerState?.pos || {};
+  const quat = playerState?.quat || {};
+  const vel = playerState?.vel || {};
+
+  const parsedQuat = new THREE.Quaternion(
+    Number(quat.x) || 0,
+    Number(quat.y) || 0,
+    Number(quat.z) || 0,
+    Number(quat.w) || 1
+  );
+  parsedQuat.normalize();
+
+  return {
+    t: snapshotTime,
+    pos: new THREE.Vector3(
+      Number(pos.x) || 0,
+      Number(pos.y) || 0,
+      Number(pos.z) || 0
+    ),
+    quat: parsedQuat,
+    vel: new THREE.Vector3(
+      Number(vel.x) || 0,
+      Number(vel.y) || 0,
+      Number(vel.z) || 0
+    )
+  };
+}
+
+function pushSnapshot(snapshotTime, playerState) {
+  const parsedState = parseSnapshotPlayerState(snapshotTime, playerState);
+  const lastSnapshot = snapshotBuffer[snapshotBuffer.length - 1];
+
+  if (lastSnapshot && parsedState.t < lastSnapshot.t) {
+    snapshotBuffer.push(parsedState);
+    snapshotBuffer.sort((left, right) => left.t - right.t);
+  } else if (lastSnapshot && parsedState.t === lastSnapshot.t) {
+    snapshotBuffer[snapshotBuffer.length - 1] = parsedState;
+  } else {
+    snapshotBuffer.push(parsedState);
+  }
+
+  while (snapshotBuffer.length > SNAPSHOT_BUFFER_SIZE) {
+    snapshotBuffer.shift();
+  }
+}
+
+function applySmoothedSnapshotState(nowMs, dt) {
+  if (snapshotBuffer.length === 0) {
+    return;
+  }
+
+  const renderTime = nowMs - INTERPOLATION_DELAY_MS;
+  let fromSnapshot = null;
+  let toSnapshot = null;
+
+  for (let i = 0; i < snapshotBuffer.length - 1; i += 1) {
+    const left = snapshotBuffer[i];
+    const right = snapshotBuffer[i + 1];
+    if (left.t <= renderTime && renderTime <= right.t) {
+      fromSnapshot = left;
+      toSnapshot = right;
+      break;
+    }
+  }
+
+  let useSmoothCatchup = false;
+  if (fromSnapshot && toSnapshot) {
+    const segment = Math.max(1, toSnapshot.t - fromSnapshot.t);
+    const alpha = THREE.MathUtils.clamp(
+      (renderTime - fromSnapshot.t) / segment,
+      0,
+      1
+    );
+
+    interpolationPosition.copy(fromSnapshot.pos).lerp(toSnapshot.pos, alpha);
+    interpolationQuaternion.copy(fromSnapshot.quat).slerp(toSnapshot.quat, alpha);
+    interpolationVelocity.copy(fromSnapshot.vel).lerp(toSnapshot.vel, alpha);
+  } else if (renderTime < snapshotBuffer[0].t) {
+    interpolationPosition.copy(snapshotBuffer[0].pos);
+    interpolationQuaternion.copy(snapshotBuffer[0].quat);
+    interpolationVelocity.copy(snapshotBuffer[0].vel);
+    useSmoothCatchup = true;
+  } else {
+    const latest = snapshotBuffer[snapshotBuffer.length - 1];
+    interpolationPosition.copy(latest.pos);
+    interpolationQuaternion.copy(latest.quat);
+    interpolationVelocity.copy(latest.vel);
+    useSmoothCatchup = true;
+  }
+
+  interpolationQuaternion.normalize();
+
+  if (useSmoothCatchup) {
+    const catchupPos = 1 - Math.exp(-16 * dt);
+    const catchupRot = 1 - Math.exp(-18 * dt);
+    const catchupVel = 1 - Math.exp(-14 * dt);
+    ship.position.lerp(interpolationPosition, catchupPos);
+    ship.quaternion.slerp(interpolationQuaternion, catchupRot);
+    serverVelocity.lerp(interpolationVelocity, catchupVel);
+    return;
+  }
+
+  ship.position.copy(interpolationPosition);
+  ship.quaternion.copy(interpolationQuaternion);
+  serverVelocity.copy(interpolationVelocity);
+}
+
+function recomputeInputState() {
+  const next = {
+    w: physicalPressed.KeyW,
+    s: physicalPressed.KeyS,
+    a: physicalPressed.KeyA,
+    d: physicalPressed.KeyD,
+    q: physicalPressed.KeyQ,
+    e: physicalPressed.KeyE,
+    up: physicalPressed.ArrowUp,
+    down: physicalPressed.ArrowDown,
+    shift: physicalPressed.ShiftLeft || physicalPressed.ShiftRight,
+    space: physicalPressed.Space
+  };
+
+  let changed = false;
+  const inputFields = Object.keys(inputKeys);
+  for (let i = 0; i < inputFields.length; i += 1) {
+    const field = inputFields[i];
+    if (inputKeys[field] === next[field]) {
+      continue;
+    }
+
+    inputKeys[field] = next[field];
+    changed = true;
+  }
+
+  return changed;
+}
+
 function connectToServer() {
   socket = new WebSocket("ws://localhost:8081");
 
   socket.addEventListener("open", () => {
     updateServerStatus(true);
+    snapshotBuffer.length = 0;
+    sendInputState();
+  });
+
+  socket.addEventListener("message", (event) => {
+    let message;
+    try {
+      message = JSON.parse(event.data);
+    } catch {
+      return;
+    }
+
+    if (message.type === "welcome") {
+      flightState.playerId = message.playerId || null;
+      return;
+    }
+
+    if (message.type === "snapshot") {
+      if (typeof message.you === "string") {
+        flightState.playerId = message.you;
+      }
+
+      const players = message.players || {};
+      const myPlayer = players[flightState.playerId];
+      if (!myPlayer) {
+        return;
+      }
+
+      const parsedSnapshotTime = Number(message.t);
+      const snapshotTime = Number.isFinite(parsedSnapshotTime)
+        ? parsedSnapshotTime
+        : Date.now();
+      pushSnapshot(snapshotTime, myPlayer);
+    }
   });
 
   socket.addEventListener("close", () => {
     updateServerStatus(false);
+    snapshotBuffer.length = 0;
     window.setTimeout(connectToServer, 1500);
   });
 
@@ -439,64 +605,64 @@ function connectToServer() {
   });
 }
 
+window.addEventListener("keydown", (event) => {
+  if (!Object.prototype.hasOwnProperty.call(physicalPressed, event.code)) {
+    return;
+  }
+
+  event.preventDefault();
+  if (physicalPressed[event.code] === true) {
+    return;
+  }
+
+  physicalPressed[event.code] = true;
+  if (recomputeInputState()) {
+    sendInputState();
+  }
+});
+
+window.addEventListener("keyup", (event) => {
+  if (!Object.prototype.hasOwnProperty.call(physicalPressed, event.code)) {
+    return;
+  }
+
+  event.preventDefault();
+  if (physicalPressed[event.code] === false) {
+    return;
+  }
+
+  physicalPressed[event.code] = false;
+  if (recomputeInputState()) {
+    sendInputState();
+  }
+});
+
+window.addEventListener("blur", () => {
+  let changed = false;
+  for (let i = 0; i < controlKeyCodes.length; i += 1) {
+    const code = controlKeyCodes[i];
+    if (physicalPressed[code] === false) {
+      continue;
+    }
+
+    physicalPressed[code] = false;
+    changed = true;
+  }
+
+  if (changed && recomputeInputState()) {
+    sendInputState();
+  }
+});
+
 connectToServer();
 
 const clock = new THREE.Clock();
 
 function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
-
-  const yawRate = 1.8;
-  const pitchRate = 1.45;
-  const rollRate = 2.15;
-
-  const yawInput = (pressed.KeyA ? 1 : 0) + (pressed.KeyD ? -1 : 0);
-  const pitchInput = (pressed.ArrowUp ? 1 : 0) + (pressed.ArrowDown ? -1 : 0);
-  const rollInput = (pressed.KeyQ ? -1 : 0) + (pressed.KeyE ? 1 : 0);
-
-  if (yawInput !== 0) {
-    ship.rotateOnAxis(localUp, yawInput * yawRate * dt);
-  }
-  if (pitchInput !== 0) {
-    ship.rotateOnAxis(localRight, pitchInput * pitchRate * dt);
-  }
-  if (rollInput !== 0) {
-    ship.rotateOnAxis(localForward, rollInput * rollRate * dt);
-  }
-  ship.quaternion.normalize();
+  applySmoothedSnapshotState(Date.now(), dt);
 
   forwardVector.copy(localForward).applyQuaternion(ship.quaternion).normalize();
-
-  const acceleration = 16;
-  const reverseAcceleration = 10;
-  if (pressed.KeyW) {
-    velocity.addScaledVector(forwardVector, acceleration * dt);
-  }
-  if (pressed.KeyS) {
-    velocity.addScaledVector(forwardVector, -reverseAcceleration * dt);
-  }
-
-  if (pressed.Space) {
-    velocity.multiplyScalar(Math.exp(-7.2 * dt));
-  }
-
-  if (flightState.boostCooldown > 0) {
-    flightState.boostCooldown = Math.max(0, flightState.boostCooldown - dt);
-  }
-
-  if (boostRequested && flightState.boostCooldown <= 0) {
-    velocity.addScaledVector(forwardVector, 10.5);
-    flightState.boostCooldown = 1.15;
-  }
-  boostRequested = false;
-
-  velocity.multiplyScalar(Math.exp(-0.95 * dt));
-  const maxSpeed = 38;
-  if (velocity.length() > maxSpeed) {
-    velocity.setLength(maxSpeed);
-  }
-
-  ship.position.addScaledVector(velocity, dt);
 
   cameraOffset.set(0, 2.8, 8.2).applyQuaternion(ship.quaternion);
   cameraTargetPosition.copy(ship.position).add(cameraOffset);
