@@ -201,6 +201,37 @@ ship.position.set(0, 1.2, 14);
 ship.quaternion.set(0, 0, 0, 1);
 scene.add(ship);
 
+const bonusGroup = new THREE.Group();
+scene.add(bonusGroup);
+
+function createBonusMesh() {
+  const bonusMesh = new THREE.Group();
+
+  const bonusCore = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.36, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0xf4cb6a,
+      emissive: 0x392706,
+      emissiveIntensity: 0.6,
+      flatShading: true
+    })
+  );
+  bonusMesh.add(bonusCore);
+
+  const bonusRing = new THREE.Mesh(
+    new THREE.TorusGeometry(0.52, 0.045, 8, 18),
+    new THREE.MeshBasicMaterial({
+      color: 0xffe9b3,
+      transparent: true,
+      opacity: 0.45
+    })
+  );
+  bonusRing.rotation.x = Math.PI / 2;
+  bonusMesh.add(bonusRing);
+
+  return bonusMesh;
+}
+
 function createRemoteShipMesh() {
   const remoteShip = new THREE.Group();
 
@@ -359,6 +390,7 @@ const snapshotBuffer = [];
 const REMOTE_INTERPOLATION_DELAY_MS = 130;
 const REMOTE_BUFFER_SIZE = 5;
 const remotePlayers = new Map();
+const bonusVisuals = new Map();
 
 const serverVelocity = new THREE.Vector3(0, 0, 0);
 const localForward = new THREE.Vector3(0, 0, -1);
@@ -647,6 +679,77 @@ function clearPlayerStats() {
   playerStatsById.clear();
 }
 
+function clearBonusVisuals() {
+  const bonusIds = Array.from(bonusVisuals.keys());
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const bonusId = bonusIds[i];
+    const bonusVisual = bonusVisuals.get(bonusId);
+    if (bonusVisual) {
+      bonusGroup.remove(bonusVisual.mesh);
+    }
+    bonusVisuals.delete(bonusId);
+  }
+}
+
+function syncBonusesFromSnapshot(bonusesById) {
+  const snapshotBonuses = bonusesById || {};
+  const seenBonusIds = new Set();
+  const bonusIds = Object.keys(snapshotBonuses);
+
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const bonusId = bonusIds[i];
+    const bonusState = snapshotBonuses[bonusId] || {};
+    if (!bonusState.active) {
+      continue;
+    }
+
+    const pos = bonusState.pos || {};
+    const x = Number(pos.x) || 0;
+    const y = Number(pos.y) || 0;
+    const z = Number(pos.z) || 0;
+    seenBonusIds.add(bonusId);
+
+    let bonusVisual = bonusVisuals.get(bonusId);
+    if (!bonusVisual) {
+      const mesh = createBonusMesh();
+      bonusGroup.add(mesh);
+      bonusVisual = {
+        mesh,
+        baseY: y,
+        bobPhase: Math.random() * Math.PI * 2,
+        spinRate: 0.8 + Math.random() * 0.7
+      };
+      bonusVisuals.set(bonusId, bonusVisual);
+    }
+
+    bonusVisual.baseY = y;
+    bonusVisual.mesh.position.set(x, y, z);
+  }
+
+  const existingBonusIds = Array.from(bonusVisuals.keys());
+  for (let i = 0; i < existingBonusIds.length; i += 1) {
+    const bonusId = existingBonusIds[i];
+    if (seenBonusIds.has(bonusId)) {
+      continue;
+    }
+    const bonusVisual = bonusVisuals.get(bonusId);
+    if (bonusVisual) {
+      bonusGroup.remove(bonusVisual.mesh);
+    }
+    bonusVisuals.delete(bonusId);
+  }
+}
+
+function updateBonusVisuals(nowMs, dt) {
+  const visuals = Array.from(bonusVisuals.values());
+  for (let i = 0; i < visuals.length; i += 1) {
+    const visual = visuals[i];
+    visual.mesh.rotation.y += visual.spinRate * dt;
+    visual.mesh.position.y =
+      visual.baseY + Math.sin(nowMs * 0.003 + visual.bobPhase) * 0.2;
+  }
+}
+
 function syncPlayerStatsFromSnapshot(playersById, localPlayerId) {
   const seenIds = new Set();
   const ids = Object.keys(playersById);
@@ -807,6 +910,7 @@ function connectToServer() {
     snapshotBuffer.length = 0;
     clearRemotePlayers();
     clearPlayerStats();
+    clearBonusVisuals();
     sendInputState();
   });
 
@@ -829,6 +933,7 @@ function connectToServer() {
       }
 
       const players = message.players || {};
+      syncBonusesFromSnapshot(message.bonuses || {});
       syncPlayerStatsFromSnapshot(players, flightState.playerId);
       const myPlayer = players[flightState.playerId];
       if (!myPlayer) {
@@ -852,6 +957,7 @@ function connectToServer() {
     snapshotBuffer.length = 0;
     clearRemotePlayers();
     clearPlayerStats();
+    clearBonusVisuals();
     window.setTimeout(connectToServer, 1500);
   });
 
@@ -930,6 +1036,7 @@ function animate() {
   station.rotation.y += 0.0026 * dt * 60;
   stationRing.rotation.z += 0.0016 * dt * 60;
   depositZone.material.opacity = 0.26 + 0.12 * Math.sin(nowMs * 0.004);
+  updateBonusVisuals(nowMs, dt);
 
   updateStarLayers(camera.position);
   updateHomeMarker();

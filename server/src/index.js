@@ -14,10 +14,16 @@ const DRAG_DAMP = 0.95;
 const BOOST_IMPULSE = 10.5;
 const BOOST_COOLDOWN = 1.15;
 const MAX_SPEED = 38;
-const STARTING_CARGO = 6;
 const DEPOSIT_POINT = { x: 0, y: 1.2, z: 0 };
 const DEPOSIT_RADIUS = 4.2;
 const DEPOSIT_RADIUS_SQ = DEPOSIT_RADIUS * DEPOSIT_RADIUS;
+const BONUS_PICKUP_RADIUS = 1.5;
+const BONUS_PICKUP_RADIUS_SQ = BONUS_PICKUP_RADIUS * BONUS_PICKUP_RADIUS;
+const BONUS_SPAWNS = [
+  { id: "b1", pos: { x: 0, y: 1.3, z: 9.4 }, value: 1 },
+  { id: "b2", pos: { x: -4.8, y: 1.5, z: 7.3 }, value: 1 },
+  { id: "b3", pos: { x: 4.8, y: 1.1, z: 7.3 }, value: 1 }
+];
 
 const INITIAL_PLAYER_STATE = {
   pos: { x: 0, y: 1.2, z: 14 },
@@ -35,7 +41,7 @@ const INITIAL_PLAYER_STATE = {
     shift: false,
     space: false
   },
-  cargo: STARTING_CARGO,
+  cargo: 0,
   score: 0,
   boostCooldown: 0,
   previousShift: false
@@ -43,6 +49,7 @@ const INITIAL_PLAYER_STATE = {
 
 const wss = new WebSocket.Server({ port: PORT });
 const players = {};
+const bonuses = createInitialBonuses();
 
 let playerCounter = 0;
 let lastTickAt = Date.now();
@@ -51,6 +58,21 @@ console.log(`[server] WebSocket server is running on ws://localhost:${PORT}`);
 
 function clonePlayerState() {
   return JSON.parse(JSON.stringify(INITIAL_PLAYER_STATE));
+}
+
+function createInitialBonuses() {
+  const bonusState = {};
+  for (let i = 0; i < BONUS_SPAWNS.length; i += 1) {
+    const spawn = BONUS_SPAWNS[i];
+    bonusState[spawn.id] = {
+      id: spawn.id,
+      pos: { x: spawn.pos.x, y: spawn.pos.y, z: spawn.pos.z },
+      value: spawn.value,
+      active: true
+    };
+  }
+
+  return bonusState;
 }
 
 function normalizeQuaternion(quat) {
@@ -166,6 +188,28 @@ function applyDeposit(player) {
   player.cargo = 0;
 }
 
+function applyBonusPickups(player) {
+  const bonusIds = Object.keys(bonuses);
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const id = bonusIds[i];
+    const bonus = bonuses[id];
+    if (!bonus.active) {
+      continue;
+    }
+
+    const dx = player.pos.x - bonus.pos.x;
+    const dy = player.pos.y - bonus.pos.y;
+    const dz = player.pos.z - bonus.pos.z;
+    const distanceSq = dx * dx + dy * dy + dz * dz;
+    if (distanceSq > BONUS_PICKUP_RADIUS_SQ) {
+      continue;
+    }
+
+    bonus.active = false;
+    player.cargo += Math.max(0, bonus.value || 0);
+  }
+}
+
 function simulatePlayer(player, dt) {
   const { keys, quat, vel, pos } = player;
 
@@ -245,6 +289,7 @@ function simulatePlayer(player, dt) {
   pos.y += vel.y * dt;
   pos.z += vel.z * dt;
 
+  applyBonusPickups(player);
   applyDeposit(player);
 }
 
@@ -267,8 +312,26 @@ function buildSnapshot() {
   return snapshotPlayers;
 }
 
+function buildBonusesSnapshot() {
+  const snapshotBonuses = {};
+  const bonusIds = Object.keys(bonuses);
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const id = bonusIds[i];
+    const bonus = bonuses[id];
+    snapshotBonuses[id] = {
+      id: bonus.id,
+      pos: bonus.pos,
+      value: bonus.value,
+      active: bonus.active
+    };
+  }
+
+  return snapshotBonuses;
+}
+
 function broadcastSnapshots(serverTimeMs) {
   const snapshotPlayers = buildSnapshot();
+  const snapshotBonuses = buildBonusesSnapshot();
   const playerIds = Object.keys(players);
 
   for (let i = 0; i < playerIds.length; i += 1) {
@@ -283,7 +346,8 @@ function broadcastSnapshots(serverTimeMs) {
         type: "snapshot",
         t: serverTimeMs,
         you: playerId,
-        players: snapshotPlayers
+        players: snapshotPlayers,
+        bonuses: snapshotBonuses
       })
     );
   }
