@@ -14,6 +14,10 @@ const DRAG_DAMP = 0.95;
 const BOOST_IMPULSE = 10.5;
 const BOOST_COOLDOWN = 1.15;
 const MAX_SPEED = 38;
+const STARTING_CARGO = 6;
+const DEPOSIT_POINT = { x: 0, y: 1.2, z: 0 };
+const DEPOSIT_RADIUS = 4.2;
+const DEPOSIT_RADIUS_SQ = DEPOSIT_RADIUS * DEPOSIT_RADIUS;
 
 const INITIAL_PLAYER_STATE = {
   pos: { x: 0, y: 1.2, z: 14 },
@@ -31,6 +35,8 @@ const INITIAL_PLAYER_STATE = {
     shift: false,
     space: false
   },
+  cargo: STARTING_CARGO,
+  score: 0,
   boostCooldown: 0,
   previousShift: false
 };
@@ -143,6 +149,23 @@ function parseInputKeys(input) {
   };
 }
 
+function applyDeposit(player) {
+  if (player.cargo <= 0) {
+    return;
+  }
+
+  const dx = player.pos.x - DEPOSIT_POINT.x;
+  const dy = player.pos.y - DEPOSIT_POINT.y;
+  const dz = player.pos.z - DEPOSIT_POINT.z;
+  const distanceSq = dx * dx + dy * dy + dz * dz;
+  if (distanceSq > DEPOSIT_RADIUS_SQ) {
+    return;
+  }
+
+  player.score += player.cargo;
+  player.cargo = 0;
+}
+
 function simulatePlayer(player, dt) {
   const { keys, quat, vel, pos } = player;
 
@@ -221,6 +244,8 @@ function simulatePlayer(player, dt) {
   pos.x += vel.x * dt;
   pos.y += vel.y * dt;
   pos.z += vel.z * dt;
+
+  applyDeposit(player);
 }
 
 function buildSnapshot() {
@@ -233,7 +258,9 @@ function buildSnapshot() {
     snapshotPlayers[id] = {
       pos: player.pos,
       vel: player.vel,
-      quat: player.quat
+      quat: player.quat,
+      cargo: player.cargo,
+      score: player.score
     };
   }
 

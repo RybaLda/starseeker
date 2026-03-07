@@ -24,6 +24,23 @@ hudPanel.style.borderRadius = "6px";
 hudPanel.style.zIndex = "10";
 document.body.appendChild(hudPanel);
 
+const playersPanel = document.createElement("div");
+playersPanel.id = "players-panel";
+playersPanel.style.position = "fixed";
+playersPanel.style.top = "12px";
+playersPanel.style.right = "12px";
+playersPanel.style.padding = "8px 12px";
+playersPanel.style.fontFamily = "monospace";
+playersPanel.style.fontSize = "11px";
+playersPanel.style.lineHeight = "1.4";
+playersPanel.style.color = "#f3f6ff";
+playersPanel.style.whiteSpace = "pre";
+playersPanel.style.background = "rgba(12, 23, 34, 0.72)";
+playersPanel.style.border = "1px solid rgba(130, 182, 225, 0.45)";
+playersPanel.style.borderRadius = "6px";
+playersPanel.style.zIndex = "10";
+document.body.appendChild(playersPanel);
+
 const controlsHint = document.createElement("div");
 controlsHint.id = "controls-hint";
 controlsHint.textContent =
@@ -130,6 +147,21 @@ stationBeacon.position.y = 2.2;
 station.add(stationBeacon);
 scene.add(station);
 
+const DEPOSIT_POINT = new THREE.Vector3(0, 1.2, 0);
+const DEPOSIT_RADIUS = 4.2;
+const depositZone = new THREE.Mesh(
+  new THREE.RingGeometry(DEPOSIT_RADIUS - 0.26, DEPOSIT_RADIUS + 0.26, 56),
+  new THREE.MeshBasicMaterial({
+    color: 0x67e3ff,
+    transparent: true,
+    opacity: 0.35,
+    side: THREE.DoubleSide
+  })
+);
+depositZone.position.copy(DEPOSIT_POINT);
+depositZone.rotation.x = -Math.PI / 2;
+scene.add(depositZone);
+
 const ship = new THREE.Group();
 
 const shipBody = new THREE.Mesh(
@@ -208,7 +240,7 @@ function createRemoteShipMesh() {
   return remoteShip;
 }
 
-const HOME_POINT = station.position.clone();
+const HOME_POINT = DEPOSIT_POINT.clone();
 const HOME_MARKER_RADIUS = 10000;
 const projectedHome = new THREE.Vector3();
 
@@ -319,6 +351,7 @@ const flightState = {
   serverConnected: false,
   playerId: null
 };
+const playerStatsById = new Map();
 
 const INTERPOLATION_DELAY_MS = 100;
 const SNAPSHOT_BUFFER_SIZE = 5;
@@ -385,6 +418,24 @@ function updateHud() {
     `Roll: ${rollDeg.toFixed(1)} deg`,
     `Server: ${serverStatus}`
   ].join("\n");
+}
+
+function updatePlayersPanel() {
+  const sortedIds = Array.from(playerStatsById.keys()).sort();
+  if (sortedIds.length === 0) {
+    playersPanel.textContent = "Players\nwaiting for snapshot...";
+    return;
+  }
+
+  const lines = ["Players"];
+  for (let i = 0; i < sortedIds.length; i += 1) {
+    const id = sortedIds[i];
+    const stats = playerStatsById.get(id);
+    const youLabel = stats.isYou ? " (you)" : "";
+    lines.push(`${id}${youLabel}  C:${stats.cargo}  S:${stats.score}`);
+  }
+
+  playersPanel.textContent = lines.join("\n");
 }
 
 function updateHomeMarker() {
@@ -592,6 +643,34 @@ function clearRemotePlayers() {
   }
 }
 
+function clearPlayerStats() {
+  playerStatsById.clear();
+}
+
+function syncPlayerStatsFromSnapshot(playersById, localPlayerId) {
+  const seenIds = new Set();
+  const ids = Object.keys(playersById);
+  for (let i = 0; i < ids.length; i += 1) {
+    const id = ids[i];
+    const state = playersById[id] || {};
+    seenIds.add(id);
+    playerStatsById.set(id, {
+      cargo: Math.max(0, Number(state.cargo) || 0),
+      score: Math.max(0, Number(state.score) || 0),
+      isYou: id === localPlayerId
+    });
+  }
+
+  const existingIds = Array.from(playerStatsById.keys());
+  for (let i = 0; i < existingIds.length; i += 1) {
+    const id = existingIds[i];
+    if (seenIds.has(id)) {
+      continue;
+    }
+    playerStatsById.delete(id);
+  }
+}
+
 function syncRemotePlayersFromSnapshot(snapshotTime, playersById, localPlayerId) {
   const seenRemoteIds = new Set();
   const playerIds = Object.keys(playersById);
@@ -727,6 +806,7 @@ function connectToServer() {
     updateServerStatus(true);
     snapshotBuffer.length = 0;
     clearRemotePlayers();
+    clearPlayerStats();
     sendInputState();
   });
 
@@ -749,10 +829,14 @@ function connectToServer() {
       }
 
       const players = message.players || {};
+      syncPlayerStatsFromSnapshot(players, flightState.playerId);
       const myPlayer = players[flightState.playerId];
       if (!myPlayer) {
         return;
       }
+
+      flightState.cargo = Math.max(0, Number(myPlayer.cargo) || 0);
+      flightState.score = Math.max(0, Number(myPlayer.score) || 0);
 
       const parsedSnapshotTime = Number(message.t);
       const snapshotTime = Number.isFinite(parsedSnapshotTime)
@@ -767,6 +851,7 @@ function connectToServer() {
     updateServerStatus(false);
     snapshotBuffer.length = 0;
     clearRemotePlayers();
+    clearPlayerStats();
     window.setTimeout(connectToServer, 1500);
   });
 
@@ -844,10 +929,12 @@ function animate() {
 
   station.rotation.y += 0.0026 * dt * 60;
   stationRing.rotation.z += 0.0016 * dt * 60;
+  depositZone.material.opacity = 0.26 + 0.12 * Math.sin(nowMs * 0.004);
 
   updateStarLayers(camera.position);
   updateHomeMarker();
   updateHud();
+  updatePlayersPanel();
   renderer.render(scene, camera);
   requestAnimationFrame(animate);
 }
