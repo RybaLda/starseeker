@@ -203,6 +203,8 @@ scene.add(ship);
 
 const bonusGroup = new THREE.Group();
 scene.add(bonusGroup);
+const hotspotGroup = new THREE.Group();
+scene.add(hotspotGroup);
 
 function createBonusMesh() {
   const bonusMesh = new THREE.Group();
@@ -230,6 +232,38 @@ function createBonusMesh() {
   bonusMesh.add(bonusRing);
 
   return bonusMesh;
+}
+
+function createHotspotMesh() {
+  const hotspotMesh = new THREE.Group();
+
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(0.93, 1.07, 52),
+    new THREE.MeshBasicMaterial({
+      color: 0x3b7ec2,
+      transparent: true,
+      opacity: 0.14,
+      side: THREE.DoubleSide,
+      depthWrite: false
+    })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  hotspotMesh.add(ring);
+
+  const center = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 6, 6),
+    new THREE.MeshBasicMaterial({
+      color: 0x8ec3ff,
+      transparent: true,
+      opacity: 0.45
+    })
+  );
+  center.position.y = 0.02;
+  hotspotMesh.add(center);
+
+  hotspotMesh.userData.ring = ring;
+  hotspotMesh.userData.center = center;
+  return hotspotMesh;
 }
 
 function createRemoteShipMesh() {
@@ -391,6 +425,7 @@ const REMOTE_INTERPOLATION_DELAY_MS = 130;
 const REMOTE_BUFFER_SIZE = 5;
 const remotePlayers = new Map();
 const bonusVisuals = new Map();
+const hotspotVisuals = new Map();
 
 const serverVelocity = new THREE.Vector3(0, 0, 0);
 const localForward = new THREE.Vector3(0, 0, -1);
@@ -691,6 +726,18 @@ function clearBonusVisuals() {
   }
 }
 
+function clearHotspotVisuals() {
+  const hotspotIds = Array.from(hotspotVisuals.keys());
+  for (let i = 0; i < hotspotIds.length; i += 1) {
+    const hotspotId = hotspotIds[i];
+    const hotspotVisual = hotspotVisuals.get(hotspotId);
+    if (hotspotVisual) {
+      hotspotGroup.remove(hotspotVisual.mesh);
+    }
+    hotspotVisuals.delete(hotspotId);
+  }
+}
+
 function syncBonusesFromSnapshot(bonusesById) {
   const snapshotBonuses = bonusesById || {};
   const seenBonusIds = new Set();
@@ -747,6 +794,79 @@ function updateBonusVisuals(nowMs, dt) {
     visual.mesh.rotation.y += visual.spinRate * dt;
     visual.mesh.position.y =
       visual.baseY + Math.sin(nowMs * 0.003 + visual.bobPhase) * 0.2;
+  }
+}
+
+function syncHotspotsFromSnapshot(hotspotsById) {
+  const snapshotHotspots = hotspotsById || {};
+  const seenHotspotIds = new Set();
+  const hotspotIds = Object.keys(snapshotHotspots);
+
+  for (let i = 0; i < hotspotIds.length; i += 1) {
+    const hotspotId = hotspotIds[i];
+    const hotspotState = snapshotHotspots[hotspotId] || {};
+    const pos = hotspotState.pos || {};
+    const x = Number(pos.x) || 0;
+    const y = Number(pos.y) || 0;
+    const z = Number(pos.z) || 0;
+    const radius = Math.max(1, Number(hotspotState.radius) || 1);
+    const ttlMs = Math.max(0, Number(hotspotState.ttlMs) || 0);
+    seenHotspotIds.add(hotspotId);
+
+    let hotspotVisual = hotspotVisuals.get(hotspotId);
+    if (!hotspotVisual) {
+      const mesh = createHotspotMesh();
+      hotspotGroup.add(mesh);
+      hotspotVisual = {
+        mesh,
+        ttlMs,
+        radius,
+        pulseSeed: Math.random() * Math.PI * 2
+      };
+      hotspotVisuals.set(hotspotId, hotspotVisual);
+    }
+
+    hotspotVisual.ttlMs = ttlMs;
+    hotspotVisual.radius = radius;
+    hotspotVisual.mesh.position.set(x, y + 0.03, z);
+  }
+
+  const existingHotspotIds = Array.from(hotspotVisuals.keys());
+  for (let i = 0; i < existingHotspotIds.length; i += 1) {
+    const hotspotId = existingHotspotIds[i];
+    if (seenHotspotIds.has(hotspotId)) {
+      continue;
+    }
+    const hotspotVisual = hotspotVisuals.get(hotspotId);
+    if (hotspotVisual) {
+      hotspotGroup.remove(hotspotVisual.mesh);
+    }
+    hotspotVisuals.delete(hotspotId);
+  }
+}
+
+function updateHotspotVisuals(nowMs) {
+  const hotspotStates = Array.from(hotspotVisuals.values());
+  for (let i = 0; i < hotspotStates.length; i += 1) {
+    const state = hotspotStates[i];
+    const mesh = state.mesh;
+    const ring = mesh.userData.ring;
+    const center = mesh.userData.center;
+    const phase = nowMs * 0.0012 + state.pulseSeed;
+    const pulse = 0.85 + 0.15 * Math.sin(phase);
+    const ttlNorm = Math.min(1, state.ttlMs / 30000);
+    if (ring?.material) {
+      ring.material.opacity = 0.06 + pulse * (0.07 + ttlNorm * 0.05);
+    }
+    if (ring) {
+      ring.scale.set(state.radius, state.radius, 1);
+    }
+    if (center?.material) {
+      center.material.opacity = 0.25 + pulse * 0.2;
+    }
+    if (center) {
+      center.position.y = 0.08 + 0.05 * Math.sin(nowMs * 0.002 + state.pulseSeed);
+    }
   }
 }
 
@@ -911,6 +1031,7 @@ function connectToServer() {
     clearRemotePlayers();
     clearPlayerStats();
     clearBonusVisuals();
+    clearHotspotVisuals();
     sendInputState();
   });
 
@@ -934,6 +1055,7 @@ function connectToServer() {
 
       const players = message.players || {};
       syncBonusesFromSnapshot(message.bonuses || {});
+      syncHotspotsFromSnapshot(message.hotspots || {});
       syncPlayerStatsFromSnapshot(players, flightState.playerId);
       const myPlayer = players[flightState.playerId];
       if (!myPlayer) {
@@ -958,6 +1080,7 @@ function connectToServer() {
     clearRemotePlayers();
     clearPlayerStats();
     clearBonusVisuals();
+    clearHotspotVisuals();
     window.setTimeout(connectToServer, 1500);
   });
 
@@ -1037,6 +1160,7 @@ function animate() {
   stationRing.rotation.z += 0.0016 * dt * 60;
   depositZone.material.opacity = 0.26 + 0.12 * Math.sin(nowMs * 0.004);
   updateBonusVisuals(nowMs, dt);
+  updateHotspotVisuals(nowMs);
 
   updateStarLayers(camera.position);
   updateHomeMarker();

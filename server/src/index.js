@@ -19,10 +19,30 @@ const DEPOSIT_RADIUS = 4.2;
 const DEPOSIT_RADIUS_SQ = DEPOSIT_RADIUS * DEPOSIT_RADIUS;
 const BONUS_PICKUP_RADIUS = 1.5;
 const BONUS_PICKUP_RADIUS_SQ = BONUS_PICKUP_RADIUS * BONUS_PICKUP_RADIUS;
-const BONUS_SPAWNS = [
-  { id: "b1", pos: { x: 0, y: 1.3, z: 9.4 }, value: 1 },
-  { id: "b2", pos: { x: -4.8, y: 1.5, z: 7.3 }, value: 1 },
-  { id: "b3", pos: { x: 4.8, y: 1.1, z: 7.3 }, value: 1 }
+const HOTSPOT_COUNT = 3;
+const HOTSPOT_RADIUS = 18;
+const HOTSPOT_MIN_CENTER_DISTANCE = 24;
+const HOTSPOT_MAX_CENTER_DISTANCE = 84;
+const HOTSPOT_MIGRATION_INTERVAL_MS = 30000;
+const BONUS_WORLD_RADIUS = 118;
+const BONUS_MIN_Y = 0.9;
+const BONUS_MAX_Y = 3.2;
+const BONUS_DRIFT_MIN_SPEED = 0.38;
+const BONUS_DRIFT_MAX_SPEED = 1.24;
+const BONUS_SPAWN_INTERVAL_MS = 1800;
+const HOTSPOT_SPAWN_CHANCE = 0.72;
+const MAX_ACTIVE_BONUSES = 34;
+const BONUS_VALUE = 1;
+const BONUS_INACTIVE_RETENTION_MS = 1300;
+const BONUS_NEAR_STATION_RADIUS = 18;
+const BONUS_NEAR_STATION_MIN_ACTIVE = 2;
+const BONUS_APPROACH_HALF_WIDTH = 1.6;
+const BONUS_APPROACH_MIN_Z = 4;
+const BONUS_APPROACH_MAX_Z = 16;
+const BONUS_SEED_NEAR_STATION = [
+  { x: 0, y: 1.3, z: 9.4 },
+  { x: -4.8, y: 1.5, z: 7.3 },
+  { x: 4.8, y: 1.1, z: 7.3 }
 ];
 
 const INITIAL_PLAYER_STATE = {
@@ -49,10 +69,14 @@ const INITIAL_PLAYER_STATE = {
 
 const wss = new WebSocket.Server({ port: PORT });
 const players = {};
-const bonuses = createInitialBonuses();
+const bonuses = {};
+const hotspots = {};
+let bonusCounter = 0;
 
 let playerCounter = 0;
 let lastTickAt = Date.now();
+let nextBonusSpawnAt = lastTickAt + BONUS_SPAWN_INTERVAL_MS;
+let nextHotspotMigrationAt = lastTickAt + HOTSPOT_MIGRATION_INTERVAL_MS;
 
 console.log(`[server] WebSocket server is running on ws://localhost:${PORT}`);
 
@@ -60,19 +84,291 @@ function clonePlayerState() {
   return JSON.parse(JSON.stringify(INITIAL_PLAYER_STATE));
 }
 
-function createInitialBonuses() {
-  const bonusState = {};
-  for (let i = 0; i < BONUS_SPAWNS.length; i += 1) {
-    const spawn = BONUS_SPAWNS[i];
-    bonusState[spawn.id] = {
-      id: spawn.id,
-      pos: { x: spawn.pos.x, y: spawn.pos.y, z: spawn.pos.z },
-      value: spawn.value,
-      active: true
-    };
+function randomInRange(min, max) {
+  return min + Math.random() * (max - min);
+}
+
+function clamp(value, min, max) {
+  return Math.max(min, Math.min(max, value));
+}
+
+function randomPointAroundCenter(minDistance, maxDistance) {
+  const angle = randomInRange(0, Math.PI * 2);
+  const radius = randomInRange(minDistance, maxDistance);
+  return {
+    x: Math.cos(angle) * radius,
+    y: randomInRange(BONUS_MIN_Y, BONUS_MAX_Y),
+    z: Math.sin(angle) * radius
+  };
+}
+
+function randomPointInHotspot(hotspot) {
+  const angle = randomInRange(0, Math.PI * 2);
+  const radius = Math.sqrt(Math.random()) * hotspot.radius;
+  return {
+    x: hotspot.pos.x + Math.cos(angle) * radius,
+    y: randomInRange(BONUS_MIN_Y, BONUS_MAX_Y),
+    z: hotspot.pos.z + Math.sin(angle) * radius
+  };
+}
+
+function randomDriftVector() {
+  const angle = randomInRange(0, Math.PI * 2);
+  const speed = randomInRange(BONUS_DRIFT_MIN_SPEED, BONUS_DRIFT_MAX_SPEED);
+  const vertical = randomInRange(-0.06, 0.06);
+  return {
+    x: Math.cos(angle) * speed,
+    y: vertical,
+    z: Math.sin(angle) * speed
+  };
+}
+
+function createHotspot(id) {
+  const center = randomPointAroundCenter(
+    HOTSPOT_MIN_CENTER_DISTANCE,
+    HOTSPOT_MAX_CENTER_DISTANCE
+  );
+  return {
+    id,
+    pos: {
+      x: center.x,
+      y: DEPOSIT_POINT.y,
+      z: center.z
+    },
+    radius: HOTSPOT_RADIUS
+  };
+}
+
+function resetHotspots() {
+  for (let i = 0; i < HOTSPOT_COUNT; i += 1) {
+    const id = `h${i + 1}`;
+    hotspots[id] = createHotspot(id);
+  }
+}
+
+function createBonusRecord(position, source, hotspotId, nowMs) {
+  bonusCounter += 1;
+  const id = `b${bonusCounter}`;
+  bonuses[id] = {
+    id,
+    pos: {
+      x: position.x,
+      y: position.y,
+      z: position.z
+    },
+    value: BONUS_VALUE,
+    active: true,
+    drift: randomDriftVector(),
+    source,
+    hotspotId: hotspotId || null,
+    pickedAt: null,
+    spawnedAt: nowMs
+  };
+  return bonuses[id];
+}
+
+function getActiveBonusCount() {
+  const bonusIds = Object.keys(bonuses);
+  let activeCount = 0;
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    if (bonuses[bonusIds[i]].active) {
+      activeCount += 1;
+    }
+  }
+  return activeCount;
+}
+
+function getActiveBonusCountNearStation(radius) {
+  const radiusSq = radius * radius;
+  const bonusIds = Object.keys(bonuses);
+  let activeNearStation = 0;
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const bonus = bonuses[bonusIds[i]];
+    if (!bonus.active) {
+      continue;
+    }
+
+    const dx = bonus.pos.x - DEPOSIT_POINT.x;
+    const dz = bonus.pos.z - DEPOSIT_POINT.z;
+    const distanceSq = dx * dx + dz * dz;
+    if (distanceSq <= radiusSq) {
+      activeNearStation += 1;
+    }
   }
 
-  return bonusState;
+  return activeNearStation;
+}
+
+function spawnAmbientBonus(nowMs) {
+  const point = randomPointAroundCenter(8, BONUS_WORLD_RADIUS * 0.88);
+  createBonusRecord(point, "ambient", null, nowMs);
+}
+
+function spawnNearStationBonus(nowMs) {
+  const angle = randomInRange(-0.05, 0.05);
+  const radius = randomInRange(8.4, 13.2);
+  createBonusRecord(
+    {
+      x: Math.sin(angle) * radius,
+      y: randomInRange(1.12, 1.36),
+      z: Math.cos(angle) * radius
+    },
+    "ambient",
+    null,
+    nowMs
+  );
+}
+
+function hasApproachCorridorBonus() {
+  const bonusIds = Object.keys(bonuses);
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const bonus = bonuses[bonusIds[i]];
+    if (!bonus.active) {
+      continue;
+    }
+
+    if (Math.abs(bonus.pos.x) > BONUS_APPROACH_HALF_WIDTH) {
+      continue;
+    }
+
+    if (
+      bonus.pos.z < BONUS_APPROACH_MIN_Z ||
+      bonus.pos.z > BONUS_APPROACH_MAX_Z
+    ) {
+      continue;
+    }
+
+    if (Math.abs(bonus.pos.y - DEPOSIT_POINT.y) > BONUS_PICKUP_RADIUS * 0.9) {
+      continue;
+    }
+
+    return true;
+  }
+
+  return false;
+}
+
+function spawnHotspotBonus(hotspot, nowMs) {
+  const point = randomPointInHotspot(hotspot);
+  createBonusRecord(point, "hotspot", hotspot.id, nowMs);
+}
+
+function seedBonuses(nowMs) {
+  for (let i = 0; i < BONUS_SEED_NEAR_STATION.length; i += 1) {
+    const seed = BONUS_SEED_NEAR_STATION[i];
+    createBonusRecord(seed, "ambient", null, nowMs);
+  }
+
+  const hotspotIds = Object.keys(hotspots);
+  for (let i = 0; i < hotspotIds.length; i += 1) {
+    const hotspot = hotspots[hotspotIds[i]];
+    spawnHotspotBonus(hotspot, nowMs);
+  }
+}
+
+function migrateHotspots(nowMs) {
+  resetHotspots();
+  nextHotspotMigrationAt = nowMs + HOTSPOT_MIGRATION_INTERVAL_MS;
+}
+
+function maybeMigrateHotspots(nowMs) {
+  if (nowMs < nextHotspotMigrationAt) {
+    return;
+  }
+
+  migrateHotspots(nowMs);
+}
+
+function maybeSpawnBonuses(nowMs) {
+  while (nowMs >= nextBonusSpawnAt) {
+    if (getActiveBonusCount() < MAX_ACTIVE_BONUSES) {
+      spawnAmbientBonus(nextBonusSpawnAt);
+    }
+
+    if (
+      getActiveBonusCount() < MAX_ACTIVE_BONUSES &&
+      getActiveBonusCountNearStation(BONUS_NEAR_STATION_RADIUS) <
+        BONUS_NEAR_STATION_MIN_ACTIVE
+    ) {
+      spawnNearStationBonus(nextBonusSpawnAt);
+    }
+
+    if (
+      getActiveBonusCount() < MAX_ACTIVE_BONUSES &&
+      !hasApproachCorridorBonus()
+    ) {
+      spawnNearStationBonus(nextBonusSpawnAt);
+    }
+
+    const hotspotIds = Object.keys(hotspots);
+    for (let i = 0; i < hotspotIds.length; i += 1) {
+      if (getActiveBonusCount() >= MAX_ACTIVE_BONUSES) {
+        break;
+      }
+
+      if (Math.random() > HOTSPOT_SPAWN_CHANCE) {
+        continue;
+      }
+
+      spawnHotspotBonus(hotspots[hotspotIds[i]], nextBonusSpawnAt);
+    }
+
+    nextBonusSpawnAt += BONUS_SPAWN_INTERVAL_MS;
+  }
+}
+
+function updateBonusDrift(dt) {
+  const bonusIds = Object.keys(bonuses);
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const id = bonusIds[i];
+    const bonus = bonuses[id];
+    if (!bonus.active) {
+      continue;
+    }
+
+    bonus.pos.x += bonus.drift.x * dt;
+    bonus.pos.y += bonus.drift.y * dt;
+    bonus.pos.z += bonus.drift.z * dt;
+    bonus.pos.y = clamp(bonus.pos.y, BONUS_MIN_Y, BONUS_MAX_Y);
+
+    const radiusSq = bonus.pos.x * bonus.pos.x + bonus.pos.z * bonus.pos.z;
+    const maxRadiusSq = BONUS_WORLD_RADIUS * BONUS_WORLD_RADIUS;
+    if (radiusSq <= maxRadiusSq) {
+      continue;
+    }
+
+    const radius = Math.sqrt(radiusSq) || 1;
+    const nx = bonus.pos.x / radius;
+    const nz = bonus.pos.z / radius;
+    const dot = bonus.drift.x * nx + bonus.drift.z * nz;
+    if (dot > 0) {
+      bonus.drift.x -= 2 * dot * nx;
+      bonus.drift.z -= 2 * dot * nz;
+    }
+
+    bonus.pos.x = nx * BONUS_WORLD_RADIUS * 0.985;
+    bonus.pos.z = nz * BONUS_WORLD_RADIUS * 0.985;
+  }
+}
+
+function cleanupInactiveBonuses(nowMs) {
+  const bonusIds = Object.keys(bonuses);
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const id = bonusIds[i];
+    const bonus = bonuses[id];
+    if (bonus.active) {
+      continue;
+    }
+
+    if (bonus.pickedAt == null) {
+      delete bonuses[id];
+      continue;
+    }
+
+    if (nowMs - bonus.pickedAt > BONUS_INACTIVE_RETENTION_MS) {
+      delete bonuses[id];
+    }
+  }
 }
 
 function normalizeQuaternion(quat) {
@@ -188,7 +484,7 @@ function applyDeposit(player) {
   player.cargo = 0;
 }
 
-function applyBonusPickups(player) {
+function applyBonusPickups(player, nowMs) {
   const bonusIds = Object.keys(bonuses);
   for (let i = 0; i < bonusIds.length; i += 1) {
     const id = bonusIds[i];
@@ -206,11 +502,12 @@ function applyBonusPickups(player) {
     }
 
     bonus.active = false;
+    bonus.pickedAt = nowMs;
     player.cargo += Math.max(0, bonus.value || 0);
   }
 }
 
-function simulatePlayer(player, dt) {
+function simulatePlayer(player, dt, nowMs) {
   const { keys, quat, vel, pos } = player;
 
   const yawInput = (keys.a ? 1 : 0) + (keys.d ? -1 : 0);
@@ -289,7 +586,7 @@ function simulatePlayer(player, dt) {
   pos.y += vel.y * dt;
   pos.z += vel.z * dt;
 
-  applyBonusPickups(player);
+  applyBonusPickups(player, nowMs);
   applyDeposit(player);
 }
 
@@ -322,16 +619,38 @@ function buildBonusesSnapshot() {
       id: bonus.id,
       pos: bonus.pos,
       value: bonus.value,
-      active: bonus.active
+      active: bonus.active,
+      source: bonus.source,
+      hotspotId: bonus.hotspotId
     };
   }
 
   return snapshotBonuses;
 }
 
+function buildHotspotsSnapshot(nowMs) {
+  const snapshotHotspots = {};
+  const hotspotIds = Object.keys(hotspots);
+  const ttlMs = Math.max(0, nextHotspotMigrationAt - nowMs);
+
+  for (let i = 0; i < hotspotIds.length; i += 1) {
+    const id = hotspotIds[i];
+    const hotspot = hotspots[id];
+    snapshotHotspots[id] = {
+      id: hotspot.id,
+      pos: hotspot.pos,
+      radius: hotspot.radius,
+      ttlMs
+    };
+  }
+
+  return snapshotHotspots;
+}
+
 function broadcastSnapshots(serverTimeMs) {
   const snapshotPlayers = buildSnapshot();
   const snapshotBonuses = buildBonusesSnapshot();
+  const snapshotHotspots = buildHotspotsSnapshot(serverTimeMs);
   const playerIds = Object.keys(players);
 
   for (let i = 0; i < playerIds.length; i += 1) {
@@ -347,7 +666,8 @@ function broadcastSnapshots(serverTimeMs) {
         t: serverTimeMs,
         you: playerId,
         players: snapshotPlayers,
-        bonuses: snapshotBonuses
+        bonuses: snapshotBonuses,
+        hotspots: snapshotHotspots
       })
     );
   }
@@ -358,13 +678,21 @@ function tickSimulation() {
   const dt = Math.min((now - lastTickAt) / 1000, 0.1);
   lastTickAt = now;
 
+  maybeMigrateHotspots(now);
+  maybeSpawnBonuses(now);
+  updateBonusDrift(dt);
+  cleanupInactiveBonuses(now);
+
   const playerIds = Object.keys(players);
   for (let i = 0; i < playerIds.length; i += 1) {
-    simulatePlayer(players[playerIds[i]], dt);
+    simulatePlayer(players[playerIds[i]], dt, now);
   }
 
   broadcastSnapshots(now);
 }
+
+resetHotspots();
+seedBonuses(lastTickAt);
 
 wss.on("connection", (socket, request) => {
   playerCounter += 1;
