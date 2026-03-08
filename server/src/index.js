@@ -3,6 +3,17 @@ const WebSocket = require("ws");
 const PORT = 8081;
 const TICK_RATE = 20;
 const TICK_MS = 1000 / TICK_RATE;
+const PARTY_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const PARTY_CODE_LENGTH = 6;
+const PARTY_SPAWN_CLEARANCE = 3.4;
+const PARTY_SPAWN_CLEARANCE_SQ = PARTY_SPAWN_CLEARANCE * PARTY_SPAWN_CLEARANCE;
+const PARTY_SPAWN_OFFSETS = [
+  { x: 4.8, y: 0.35, z: 2.8 },
+  { x: -4.8, y: 0.35, z: 2.8 },
+  { x: 0, y: 1.2, z: 5.2 },
+  { x: 6.2, y: 0.6, z: 0.8 },
+  { x: -6.2, y: 0.6, z: 0.8 }
+];
 
 const YAW_RATE = 1.8;
 const PITCH_RATE = 1.45;
@@ -113,12 +124,15 @@ const INITIAL_PLAYER_STATE = {
   cargo: 0,
   score: 0,
   effects: {},
+  partyCode: null,
+  partyLeaderId: null,
   boostCooldown: 0,
   previousShift: false
 };
 
 const wss = new WebSocket.Server({ port: PORT });
 const players = {};
+const parties = {};
 const bonuses = {};
 const hotspots = {};
 const effectPickups = createInitialEffectPickups();
@@ -173,6 +187,14 @@ function createInitialEffectPickups() {
 
 function randomInRange(min, max) {
   return min + Math.random() * (max - min);
+}
+
+function cloneVec3(source) {
+  return {
+    x: Number(source?.x) || 0,
+    y: Number(source?.y) || 0,
+    z: Number(source?.z) || 0
+  };
 }
 
 function clamp(value, min, max) {
@@ -324,6 +346,259 @@ function getTurboEffectData(effect) {
     maxSpeedMultiplier:
       Number(effect?.data?.maxSpeedMultiplier) || TURBO_MAX_SPEED_MULTIPLIER
   };
+}
+
+function sendJson(socket, payload) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    return;
+  }
+  socket.send(JSON.stringify(payload));
+}
+
+function normalizePartyCode(rawCode) {
+  return String(rawCode || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, PARTY_CODE_LENGTH);
+}
+
+function getPartyRole(player) {
+  if (!player.partyCode || !player.partyLeaderId) {
+    return "solo";
+  }
+  return player.partyLeaderId === player.id ? "leader" : "member";
+}
+
+function sendPartyState(player, message) {
+  sendJson(player.socket, {
+    type: "party_state",
+    role: getPartyRole(player),
+    code: player.partyCode || null,
+    leaderId: player.partyLeaderId || null,
+    message: typeof message === "string" && message.length > 0 ? message : null
+  });
+}
+
+function sendPartyError(player, message) {
+  sendJson(player.socket, {
+    type: "party_error",
+    message
+  });
+}
+
+function clearPlayerPartyState(player) {
+  player.partyCode = null;
+  player.partyLeaderId = null;
+}
+
+function generatePartyCode() {
+  for (let attempt = 0; attempt < 128; attempt += 1) {
+    let code = "";
+    for (let i = 0; i < PARTY_CODE_LENGTH; i += 1) {
+      const index = Math.floor(Math.random() * PARTY_CODE_ALPHABET.length);
+      code += PARTY_CODE_ALPHABET[index];
+    }
+    if (!parties[code]) {
+      return code;
+    }
+  }
+  return null;
+}
+
+function getPartyLeaderByCode(code) {
+  const party = parties[code];
+  if (!party) {
+    return null;
+  }
+
+  const leader = players[party.leaderId];
+  if (
+    !leader ||
+    leader.partyCode !== code ||
+    leader.partyLeaderId !== leader.id
+  ) {
+    delete parties[code];
+    return null;
+  }
+
+  return leader;
+}
+
+function detachFromJoinedParty(player) {
+  if (!player.partyCode || player.partyLeaderId === player.id) {
+    return;
+  }
+  clearPlayerPartyState(player);
+}
+
+function disbandPartyForLeader(leader, reason) {
+  if (!leader.partyCode || leader.partyLeaderId !== leader.id) {
+    clearPlayerPartyState(leader);
+    return;
+  }
+
+  const code = leader.partyCode;
+  delete parties[code];
+  clearPlayerPartyState(leader);
+
+  const playerIds = Object.keys(players);
+  for (let i = 0; i < playerIds.length; i += 1) {
+    const player = players[playerIds[i]];
+    if (!player || player.id === leader.id) {
+      continue;
+    }
+    if (player.partyCode !== code || player.partyLeaderId !== leader.id) {
+      continue;
+    }
+    clearPlayerPartyState(player);
+    sendPartyState(player, reason);
+  }
+}
+
+function getPartySpawnTransform(leader, joiningPlayerId) {
+  let bestTransform = null;
+  let bestDistanceSq = -1;
+
+  for (let i = 0; i < PARTY_SPAWN_OFFSETS.length; i += 1) {
+    const localOffset = PARTY_SPAWN_OFFSETS[i];
+    const worldOffset = rotateVectorByQuaternion(localOffset, leader.quat);
+    const candidatePos = {
+      x: leader.pos.x + worldOffset.x,
+      y: leader.pos.y + worldOffset.y,
+      z: leader.pos.z + worldOffset.z
+    };
+
+    let nearestDistanceSq = Number.POSITIVE_INFINITY;
+    const playerIds = Object.keys(players);
+    for (let j = 0; j < playerIds.length; j += 1) {
+      const otherId = playerIds[j];
+      if (otherId === joiningPlayerId) {
+        continue;
+      }
+      const other = players[otherId];
+      const dx = candidatePos.x - other.pos.x;
+      const dy = candidatePos.y - other.pos.y;
+      const dz = candidatePos.z - other.pos.z;
+      const distanceSq = dx * dx + dy * dy + dz * dz;
+      nearestDistanceSq = Math.min(nearestDistanceSq, distanceSq);
+    }
+
+    const transform = {
+      pos: candidatePos,
+      vel: cloneVec3(leader.vel),
+      quat: {
+        x: Number(leader.quat.x) || 0,
+        y: Number(leader.quat.y) || 0,
+        z: Number(leader.quat.z) || 0,
+        w: Number(leader.quat.w) || 1
+      }
+    };
+
+    if (nearestDistanceSq >= PARTY_SPAWN_CLEARANCE_SQ) {
+      return transform;
+    }
+
+    if (nearestDistanceSq > bestDistanceSq) {
+      bestDistanceSq = nearestDistanceSq;
+      bestTransform = transform;
+    }
+  }
+
+  return (
+    bestTransform || {
+      pos: {
+        x: leader.pos.x,
+        y: leader.pos.y + 1,
+        z: leader.pos.z + PARTY_SPAWN_CLEARANCE
+      },
+      vel: cloneVec3(leader.vel),
+      quat: {
+        x: Number(leader.quat.x) || 0,
+        y: Number(leader.quat.y) || 0,
+        z: Number(leader.quat.z) || 0,
+        w: Number(leader.quat.w) || 1
+      }
+    }
+  );
+}
+
+function applySpawnTransform(player, transform) {
+  player.pos = cloneVec3(transform.pos);
+  player.vel = cloneVec3(transform.vel);
+  player.quat = {
+    x: Number(transform.quat?.x) || 0,
+    y: Number(transform.quat?.y) || 0,
+    z: Number(transform.quat?.z) || 0,
+    w: Number(transform.quat?.w) || 1
+  };
+  player.boostCooldown = 0;
+  player.previousShift = false;
+}
+
+function createPartyForPlayer(player) {
+  if (
+    player.partyCode &&
+    player.partyLeaderId === player.id &&
+    parties[player.partyCode]?.leaderId === player.id
+  ) {
+    sendPartyState(player, `Party code ready: ${player.partyCode}`);
+    return;
+  }
+
+  if (player.partyLeaderId === player.id) {
+    disbandPartyForLeader(player, "Party closed.");
+  } else {
+    detachFromJoinedParty(player);
+  }
+
+  const code = generatePartyCode();
+  if (!code) {
+    sendPartyError(player, "Could not allocate a party code. Try again.");
+    return;
+  }
+
+  player.partyCode = code;
+  player.partyLeaderId = player.id;
+  parties[code] = {
+    leaderId: player.id,
+    createdAt: Date.now()
+  };
+  sendPartyState(player, `Party code ready: ${code}`);
+}
+
+function joinPartyForPlayer(player, rawCode) {
+  const code = normalizePartyCode(rawCode);
+  if (code.length !== PARTY_CODE_LENGTH) {
+    sendPartyError(
+      player,
+      `Party code must be ${PARTY_CODE_LENGTH} characters.`
+    );
+    return;
+  }
+
+  const leader = getPartyLeaderByCode(code);
+  if (!leader) {
+    sendPartyError(player, `Party code ${code} is invalid.`);
+    return;
+  }
+
+  if (leader.id === player.id) {
+    player.partyCode = code;
+    player.partyLeaderId = player.id;
+    sendPartyState(player, `You are already the leader of ${code}.`);
+    return;
+  }
+
+  if (player.partyLeaderId === player.id) {
+    disbandPartyForLeader(player, "Party closed.");
+  } else {
+    detachFromJoinedParty(player);
+  }
+
+  player.partyCode = code;
+  player.partyLeaderId = leader.id;
+  applySpawnTransform(player, getPartySpawnTransform(leader, player.id));
+  sendPartyState(player, `Joined ${code}. Spawned near ${leader.id}.`);
 }
 
 function createHotspot(id) {
@@ -1238,10 +1513,32 @@ wss.on("connection", (socket, request) => {
 
     if (message.type === "input") {
       players[playerId].keys = parseInputKeys(message.keys);
+      return;
+    }
+
+    if (message.type === "party_create") {
+      createPartyForPlayer(players[playerId]);
+      return;
+    }
+
+    if (message.type === "party_join") {
+      joinPartyForPlayer(players[playerId], message.code);
     }
   });
 
   socket.on("close", () => {
+    const currentPlayer = players[playerId];
+    if (!currentPlayer) {
+      return;
+    }
+    if (currentPlayer.partyLeaderId === currentPlayer.id) {
+      disbandPartyForLeader(
+        currentPlayer,
+        "Party leader disconnected. Back to solo."
+      );
+    } else {
+      detachFromJoinedParty(currentPlayer);
+    }
     delete players[playerId];
     console.log(`[server] client ${playerId} disconnected`);
   });

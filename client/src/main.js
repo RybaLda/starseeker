@@ -41,6 +41,89 @@ playersPanel.style.borderRadius = "6px";
 playersPanel.style.zIndex = "10";
 document.body.appendChild(playersPanel);
 
+const partyPanel = document.createElement("div");
+partyPanel.id = "party-panel";
+partyPanel.style.position = "fixed";
+partyPanel.style.top = "12px";
+partyPanel.style.left = "50%";
+partyPanel.style.transform = "translateX(-50%)";
+partyPanel.style.padding = "8px 10px";
+partyPanel.style.fontFamily = "monospace";
+partyPanel.style.fontSize = "11px";
+partyPanel.style.lineHeight = "1.35";
+partyPanel.style.color = "#eef7ff";
+partyPanel.style.background = "rgba(12, 23, 34, 0.76)";
+partyPanel.style.border = "1px solid rgba(130, 182, 225, 0.45)";
+partyPanel.style.borderRadius = "8px";
+partyPanel.style.zIndex = "12";
+partyPanel.style.minWidth = "280px";
+partyPanel.style.backdropFilter = "blur(4px)";
+
+const partyHeader = document.createElement("div");
+partyHeader.textContent = "Party";
+partyHeader.style.fontSize = "11px";
+partyHeader.style.letterSpacing = "0.08em";
+partyHeader.style.textTransform = "uppercase";
+partyHeader.style.color = "#9bc3e2";
+
+const partyCodeLabel = document.createElement("div");
+partyCodeLabel.style.marginTop = "4px";
+partyCodeLabel.style.color = "#d9f7ff";
+
+const partyControls = document.createElement("div");
+partyControls.style.display = "flex";
+partyControls.style.alignItems = "center";
+partyControls.style.gap = "6px";
+partyControls.style.marginTop = "8px";
+
+function stylePartyButton(button) {
+  button.style.padding = "5px 8px";
+  button.style.borderRadius = "6px";
+  button.style.border = "1px solid rgba(130, 182, 225, 0.45)";
+  button.style.background = "rgba(26, 49, 68, 0.88)";
+  button.style.color = "#d9f7ff";
+  button.style.fontFamily = "monospace";
+  button.style.fontSize = "11px";
+  button.style.cursor = "pointer";
+}
+
+const createPartyButton = document.createElement("button");
+createPartyButton.type = "button";
+createPartyButton.textContent = "Create";
+stylePartyButton(createPartyButton);
+
+const joinPartyInput = document.createElement("input");
+joinPartyInput.type = "text";
+joinPartyInput.placeholder = "Party code";
+joinPartyInput.maxLength = 6;
+joinPartyInput.autocapitalize = "characters";
+joinPartyInput.autocomplete = "off";
+joinPartyInput.spellcheck = false;
+joinPartyInput.style.flex = "1";
+joinPartyInput.style.minWidth = "0";
+joinPartyInput.style.padding = "5px 8px";
+joinPartyInput.style.borderRadius = "6px";
+joinPartyInput.style.border = "1px solid rgba(130, 182, 225, 0.35)";
+joinPartyInput.style.background = "rgba(9, 18, 28, 0.88)";
+joinPartyInput.style.color = "#f3f6ff";
+joinPartyInput.style.fontFamily = "monospace";
+joinPartyInput.style.fontSize = "11px";
+
+const joinPartyButton = document.createElement("button");
+joinPartyButton.type = "button";
+joinPartyButton.textContent = "Join";
+stylePartyButton(joinPartyButton);
+
+partyControls.append(createPartyButton, joinPartyInput, joinPartyButton);
+
+const partyStatus = document.createElement("div");
+partyStatus.style.marginTop = "6px";
+partyStatus.style.minHeight = "15px";
+partyStatus.style.color = "#9bc3e2";
+
+partyPanel.append(partyHeader, partyCodeLabel, partyControls, partyStatus);
+document.body.appendChild(partyPanel);
+
 const controlsHint = document.createElement("div");
 controlsHint.id = "controls-hint";
 controlsHint.textContent =
@@ -534,6 +617,11 @@ const flightState = {
   score: 0,
   serverConnected: false,
   playerId: null,
+  partyCode: null,
+  partyRole: "solo",
+  partyLeaderId: null,
+  partyStatusText: "Create a code or join a friend.",
+  partyStatusTone: "neutral",
   cometActive: false,
   cometRemainingMs: 0,
   anomalyActive: false,
@@ -648,6 +736,35 @@ function getEffect(effects, type) {
     }
   }
   return null;
+}
+
+function clearMovementInputs() {
+  for (let i = 0; i < controlKeyCodes.length; i += 1) {
+    physicalPressed[controlKeyCodes[i]] = false;
+  }
+  if (recomputeInputState()) {
+    sendInputState();
+  }
+}
+
+function updatePartyPanel() {
+  const codeText = flightState.partyCode || "none";
+  const roleText =
+    flightState.partyRole === "leader"
+      ? "leader"
+      : flightState.partyRole === "member"
+        ? `member of ${flightState.partyLeaderId || "party"}`
+        : "solo";
+  partyCodeLabel.textContent = `Code: ${codeText}  Role: ${roleText}`;
+
+  if (flightState.partyStatusTone === "error") {
+    partyStatus.style.color = "#ffb6b6";
+  } else if (flightState.partyStatusTone === "success") {
+    partyStatus.style.color = "#bff7c1";
+  } else {
+    partyStatus.style.color = "#9bc3e2";
+  }
+  partyStatus.textContent = flightState.partyStatusText;
 }
 
 function updateHud() {
@@ -1449,12 +1566,18 @@ function connectToServer() {
     clearEffectPickupVisuals();
     clearHotspotVisuals();
     clearAnomalyVisual();
+    flightState.partyCode = null;
+    flightState.partyRole = "solo";
+    flightState.partyLeaderId = null;
+    flightState.partyStatusText = "Connected. Create a code or join a friend.";
+    flightState.partyStatusTone = "neutral";
     flightState.cometActive = false;
     flightState.cometRemainingMs = 0;
     flightState.anomalyActive = false;
     flightState.anomalyTtlMs = 0;
     flightState.activeEffects = [];
     flightState.pingTargetBonusIds = new Set();
+    updatePartyPanel();
     sendInputState();
   });
 
@@ -1468,6 +1591,44 @@ function connectToServer() {
 
     if (message.type === "welcome") {
       flightState.playerId = message.playerId || null;
+      updatePartyPanel();
+      return;
+    }
+
+    if (message.type === "party_state") {
+      flightState.partyCode =
+        typeof message.code === "string" ? message.code : null;
+      flightState.partyRole =
+        typeof message.role === "string" ? message.role : "solo";
+      flightState.partyLeaderId =
+        typeof message.leaderId === "string" ? message.leaderId : null;
+      flightState.partyStatusText =
+        typeof message.message === "string" && message.message.length > 0
+          ? message.message
+          : flightState.partyRole === "leader"
+            ? "Party code ready."
+            : flightState.partyRole === "member"
+              ? "Joined party."
+              : "No active party.";
+      flightState.partyStatusTone = "success";
+      if (flightState.partyRole === "member") {
+        snapshotBuffer.length = 0;
+        serverVelocity.set(0, 0, 0);
+      }
+      if (flightState.partyRole !== "solo") {
+        joinPartyInput.value = "";
+      }
+      updatePartyPanel();
+      return;
+    }
+
+    if (message.type === "party_error") {
+      flightState.partyStatusText =
+        typeof message.message === "string" && message.message.length > 0
+          ? message.message
+          : "Party action failed.";
+      flightState.partyStatusTone = "error";
+      updatePartyPanel();
       return;
     }
 
@@ -1521,21 +1682,108 @@ function connectToServer() {
     clearEffectPickupVisuals();
     clearHotspotVisuals();
     clearAnomalyVisual();
+    flightState.partyCode = null;
+    flightState.partyRole = "solo";
+    flightState.partyLeaderId = null;
+    flightState.partyStatusText = "Disconnected. Reconnecting...";
+    flightState.partyStatusTone = "error";
     flightState.cometActive = false;
     flightState.cometRemainingMs = 0;
     flightState.anomalyActive = false;
     flightState.anomalyTtlMs = 0;
     flightState.activeEffects = [];
     flightState.pingTargetBonusIds = new Set();
+    updatePartyPanel();
     window.setTimeout(connectToServer, 1500);
   });
 
   socket.addEventListener("error", () => {
     updateServerStatus(false);
+    flightState.partyStatusText = "Connection error. Retrying...";
+    flightState.partyStatusTone = "error";
+    updatePartyPanel();
   });
 }
 
+function isTextInputFocused() {
+  const activeElement = document.activeElement;
+  return activeElement === joinPartyInput;
+}
+
+function sendPartyCreate() {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    flightState.partyStatusText = "Server is disconnected.";
+    flightState.partyStatusTone = "error";
+    updatePartyPanel();
+    return;
+  }
+
+  flightState.partyStatusText = "Creating party code...";
+  flightState.partyStatusTone = "neutral";
+  updatePartyPanel();
+  socket.send(JSON.stringify({ type: "party_create" }));
+}
+
+function sendPartyJoin() {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    flightState.partyStatusText = "Server is disconnected.";
+    flightState.partyStatusTone = "error";
+    updatePartyPanel();
+    return;
+  }
+
+  const code = joinPartyInput.value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 6);
+  joinPartyInput.value = code;
+
+  if (code.length !== 6) {
+    flightState.partyStatusText = "Enter a 6-character party code.";
+    flightState.partyStatusTone = "error";
+    updatePartyPanel();
+    return;
+  }
+
+  flightState.partyStatusText = `Joining ${code}...`;
+  flightState.partyStatusTone = "neutral";
+  updatePartyPanel();
+  socket.send(JSON.stringify({ type: "party_join", code }));
+}
+
+createPartyButton.addEventListener("click", () => {
+  sendPartyCreate();
+});
+
+joinPartyButton.addEventListener("click", () => {
+  sendPartyJoin();
+});
+
+joinPartyInput.addEventListener("input", () => {
+  joinPartyInput.value = joinPartyInput.value
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "")
+    .slice(0, 6);
+});
+
+joinPartyInput.addEventListener("focus", () => {
+  clearMovementInputs();
+});
+
+joinPartyInput.addEventListener("keydown", (event) => {
+  event.stopPropagation();
+  if (event.key === "Enter") {
+    event.preventDefault();
+    sendPartyJoin();
+  }
+});
+
+updatePartyPanel();
+
 window.addEventListener("keydown", (event) => {
+  if (isTextInputFocused()) {
+    return;
+  }
   if (!Object.prototype.hasOwnProperty.call(physicalPressed, event.code)) {
     return;
   }
@@ -1552,6 +1800,9 @@ window.addEventListener("keydown", (event) => {
 });
 
 window.addEventListener("keyup", (event) => {
+  if (isTextInputFocused()) {
+    return;
+  }
   if (!Object.prototype.hasOwnProperty.call(physicalPressed, event.code)) {
     return;
   }
