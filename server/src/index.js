@@ -47,12 +47,40 @@ const COMET_TRAIL_POINT_INTERVAL_MS = 300;
 const COMET_TRAIL_STEP_UNITS = 2.8;
 const COMET_BONUS_TTL_MS = 32000;
 const COMET_BONUS_VALUE = 1;
+const EFFECT_TYPES = {
+  TURBO: "turbo",
+  SHIELD: "shield",
+  MAGNET: "magnet",
+  PING: "ping",
+  JAMMER: "jammer"
+};
+const EFFECT_DURATION_TURBO_MS = 9000;
+const EFFECT_DURATION_SHIELD_MS = 14000;
+const EFFECT_DURATION_MAGNET_MS = 12000;
+const EFFECT_DURATION_PING_MS = 7000;
+const EFFECT_DURATION_JAMMER_MS = 9000;
+const EFFECT_PICKUP_RADIUS = 1.9;
+const EFFECT_PICKUP_RADIUS_SQ = EFFECT_PICKUP_RADIUS * EFFECT_PICKUP_RADIUS;
+const EFFECT_PICKUP_RESPAWN_MS = 18000;
+const TURBO_ACCEL_MULTIPLIER = 1.5;
+const TURBO_BOOST_IMPULSE_MULTIPLIER = 1.35;
+const TURBO_MAX_SPEED_MULTIPLIER = 1.25;
+const MAGNET_PICKUP_RADIUS_MULTIPLIER = 2.25;
+const SHIELD_CHARGES = 2;
+const PING_TARGET_COUNT = 6;
+const EFFECT_PICKUP_LAYOUT = [
+  { id: "ep_turbo", type: EFFECT_TYPES.TURBO, pos: { x: -3.6, y: 1.2, z: 12.2 } },
+  { id: "ep_shield", type: EFFECT_TYPES.SHIELD, pos: { x: -1.8, y: 1.2, z: 12.2 } },
+  { id: "ep_magnet", type: EFFECT_TYPES.MAGNET, pos: { x: 0, y: 1.2, z: 12.2 } },
+  { id: "ep_ping", type: EFFECT_TYPES.PING, pos: { x: 1.8, y: 1.2, z: 12.2 } },
+  { id: "ep_jammer", type: EFFECT_TYPES.JAMMER, pos: { x: 3.6, y: 1.2, z: 12.2 } }
+];
 const ANOMALY_EVENT_INITIAL_DELAY_MS = 20000;
 const ANOMALY_EVENT_INTERVAL_MS = 95000;
 const ANOMALY_LIFETIME_MS = 26000;
 const ANOMALY_TRIGGER_RADIUS = 3.4;
 const ANOMALY_TRIGGER_RADIUS_SQ = ANOMALY_TRIGGER_RADIUS * ANOMALY_TRIGGER_RADIUS;
-const ANOMALY_EFFECT_TYPE = "anomaly_turbo";
+const ANOMALY_EFFECT_TYPE = EFFECT_TYPES.TURBO;
 const ANOMALY_EFFECT_DURATION_MS = 9000;
 const ANOMALY_ACCEL_MULTIPLIER = 2.1;
 const ANOMALY_BOOST_IMPULSE_MULTIPLIER = 1.7;
@@ -81,9 +109,7 @@ const INITIAL_PLAYER_STATE = {
   },
   cargo: 0,
   score: 0,
-  effectType: null,
-  effectEndsAt: 0,
-  effectSource: null,
+  effects: {},
   boostCooldown: 0,
   previousShift: false
 };
@@ -92,6 +118,7 @@ const wss = new WebSocket.Server({ port: PORT });
 const players = {};
 const bonuses = {};
 const hotspots = {};
+const effectPickups = createInitialEffectPickups();
 let bonusCounter = 0;
 
 let playerCounter = 0;
@@ -124,6 +151,21 @@ console.log(`[server] WebSocket server is running on ws://localhost:${PORT}`);
 
 function clonePlayerState() {
   return JSON.parse(JSON.stringify(INITIAL_PLAYER_STATE));
+}
+
+function createInitialEffectPickups() {
+  const pickups = {};
+  for (let i = 0; i < EFFECT_PICKUP_LAYOUT.length; i += 1) {
+    const layout = EFFECT_PICKUP_LAYOUT[i];
+    pickups[layout.id] = {
+      id: layout.id,
+      type: layout.type,
+      pos: { x: layout.pos.x, y: layout.pos.y, z: layout.pos.z },
+      active: true,
+      respawnAt: 0
+    };
+  }
+  return pickups;
 }
 
 function randomInRange(min, max) {
@@ -172,6 +214,112 @@ function randomAnomalyPosition() {
     x: Math.sin(angle) * radius,
     y: randomInRange(1.05, 1.7),
     z: -Math.cos(angle) * radius
+  };
+}
+
+function effectDurationMsForType(type) {
+  switch (type) {
+    case EFFECT_TYPES.TURBO:
+      return EFFECT_DURATION_TURBO_MS;
+    case EFFECT_TYPES.SHIELD:
+      return EFFECT_DURATION_SHIELD_MS;
+    case EFFECT_TYPES.MAGNET:
+      return EFFECT_DURATION_MAGNET_MS;
+    case EFFECT_TYPES.PING:
+      return EFFECT_DURATION_PING_MS;
+    case EFFECT_TYPES.JAMMER:
+      return EFFECT_DURATION_JAMMER_MS;
+    default:
+      return 0;
+  }
+}
+
+function ensureEffectStore(player) {
+  if (!player.effects || typeof player.effects !== "object") {
+    player.effects = {};
+  }
+  return player.effects;
+}
+
+function removeEffect(player, type) {
+  const effects = ensureEffectStore(player);
+  delete effects[type];
+}
+
+function pruneExpiredEffects(player, nowMs) {
+  const effects = ensureEffectStore(player);
+  const effectTypes = Object.keys(effects);
+  for (let i = 0; i < effectTypes.length; i += 1) {
+    const type = effectTypes[i];
+    const effect = effects[type];
+    if (!effect || nowMs < effect.endsAt) {
+      continue;
+    }
+    delete effects[type];
+  }
+}
+
+function getActiveEffect(player, type, nowMs) {
+  pruneExpiredEffects(player, nowMs);
+  const effect = ensureEffectStore(player)[type];
+  if (!effect) {
+    return null;
+  }
+  if (nowMs >= effect.endsAt) {
+    removeEffect(player, type);
+    return null;
+  }
+  return effect;
+}
+
+function hasActiveEffect(player, type, nowMs) {
+  return Boolean(getActiveEffect(player, type, nowMs));
+}
+
+function addOrRefreshEffect(player, type, nowMs, source, options = {}) {
+  const durationMs = Math.max(
+    1,
+    Number(options.durationMs) || effectDurationMsForType(type)
+  );
+  const effect = {
+    type,
+    source,
+    startsAt: nowMs,
+    endsAt: nowMs + durationMs,
+    data: options.data || null
+  };
+  ensureEffectStore(player)[type] = effect;
+  return effect;
+}
+
+function serializePlayerEffects(player, nowMs) {
+  pruneExpiredEffects(player, nowMs);
+  const effects = ensureEffectStore(player);
+  const effectTypes = Object.keys(effects);
+  const serialized = [];
+  for (let i = 0; i < effectTypes.length; i += 1) {
+    const type = effectTypes[i];
+    const effect = effects[type];
+    if (!effect) {
+      continue;
+    }
+    serialized.push({
+      type: effect.type,
+      source: effect.source,
+      remainingMs: Math.max(0, effect.endsAt - nowMs),
+      data: effect.data || null
+    });
+  }
+  return serialized;
+}
+
+function getTurboEffectData(effect) {
+  return {
+    accelMultiplier: Number(effect?.data?.accelMultiplier) || TURBO_ACCEL_MULTIPLIER,
+    boostImpulseMultiplier:
+      Number(effect?.data?.boostImpulseMultiplier) || TURBO_BOOST_IMPULSE_MULTIPLIER,
+    maxSpeedMultiplier:
+      Number(effect?.data?.maxSpeedMultiplier) || TURBO_MAX_SPEED_MULTIPLIER
   };
 }
 
@@ -418,6 +566,96 @@ function updateAnomalyEvent(nowMs) {
   }
 }
 
+function updateEffectPickups(nowMs) {
+  const pickupIds = Object.keys(effectPickups);
+  for (let i = 0; i < pickupIds.length; i += 1) {
+    const id = pickupIds[i];
+    const pickup = effectPickups[id];
+    if (pickup.active || nowMs < pickup.respawnAt) {
+      continue;
+    }
+    pickup.active = true;
+    pickup.respawnAt = 0;
+  }
+}
+
+function getNearestActiveBonusIds(player, limit) {
+  const nearest = [];
+  const bonusIds = Object.keys(bonuses);
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const id = bonusIds[i];
+    const bonus = bonuses[id];
+    if (!bonus.active) {
+      continue;
+    }
+    const dx = bonus.pos.x - player.pos.x;
+    const dy = bonus.pos.y - player.pos.y;
+    const dz = bonus.pos.z - player.pos.z;
+    nearest.push({ id, distanceSq: dx * dx + dy * dy + dz * dz });
+  }
+
+  nearest.sort((left, right) => left.distanceSq - right.distanceSq);
+  const result = [];
+  const maxCount = Math.max(0, Math.floor(limit));
+  for (let i = 0; i < nearest.length && i < maxCount; i += 1) {
+    result.push(nearest[i].id);
+  }
+  return result;
+}
+
+function updateEffectDerivedData(player, nowMs) {
+  const pingEffect = getActiveEffect(player, EFFECT_TYPES.PING, nowMs);
+  if (pingEffect) {
+    pingEffect.data = {
+      targetBonusIds: getNearestActiveBonusIds(player, PING_TARGET_COUNT)
+    };
+  }
+}
+
+function consumeEffectPickup(player, pickup, nowMs) {
+  if (!pickup.active) {
+    return;
+  }
+
+  const dx = player.pos.x - pickup.pos.x;
+  const dy = player.pos.y - pickup.pos.y;
+  const dz = player.pos.z - pickup.pos.z;
+  const distanceSq = dx * dx + dy * dy + dz * dz;
+  if (distanceSq > EFFECT_PICKUP_RADIUS_SQ) {
+    return;
+  }
+
+  pickup.active = false;
+  pickup.respawnAt = nowMs + EFFECT_PICKUP_RESPAWN_MS;
+
+  if (pickup.type === EFFECT_TYPES.TURBO) {
+    addOrRefreshEffect(player, EFFECT_TYPES.TURBO, nowMs, "pickup", {
+      data: {
+        accelMultiplier: TURBO_ACCEL_MULTIPLIER,
+        boostImpulseMultiplier: TURBO_BOOST_IMPULSE_MULTIPLIER,
+        maxSpeedMultiplier: TURBO_MAX_SPEED_MULTIPLIER
+      }
+    });
+    return;
+  }
+
+  if (pickup.type === EFFECT_TYPES.SHIELD) {
+    addOrRefreshEffect(player, EFFECT_TYPES.SHIELD, nowMs, "pickup", {
+      data: { charges: SHIELD_CHARGES }
+    });
+    return;
+  }
+
+  addOrRefreshEffect(player, pickup.type, nowMs, "pickup");
+}
+
+function applyEffectPickups(player, nowMs) {
+  const pickupIds = Object.keys(effectPickups);
+  for (let i = 0; i < pickupIds.length; i += 1) {
+    consumeEffectPickup(player, effectPickups[pickupIds[i]], nowMs);
+  }
+}
+
 function seedBonuses(nowMs) {
   for (let i = 0; i < BONUS_SEED_NEAR_STATION.length; i += 1) {
     const seed = BONUS_SEED_NEAR_STATION[i];
@@ -654,7 +892,7 @@ function applyDeposit(player) {
   player.cargo = 0;
 }
 
-function applyBonusPickups(player, nowMs) {
+function applyBonusPickups(player, nowMs, pickupRadiusSq) {
   const bonusIds = Object.keys(bonuses);
   for (let i = 0; i < bonusIds.length; i += 1) {
     const id = bonusIds[i];
@@ -667,7 +905,7 @@ function applyBonusPickups(player, nowMs) {
     const dy = player.pos.y - bonus.pos.y;
     const dz = player.pos.z - bonus.pos.z;
     const distanceSq = dx * dx + dy * dy + dz * dz;
-    if (distanceSq > BONUS_PICKUP_RADIUS_SQ) {
+    if (distanceSq > pickupRadiusSq) {
       continue;
     }
 
@@ -675,28 +913,6 @@ function applyBonusPickups(player, nowMs) {
     bonus.pickedAt = nowMs;
     player.cargo += Math.max(0, bonus.value || 0);
   }
-}
-
-function clearPlayerEffect(player) {
-  player.effectType = null;
-  player.effectEndsAt = 0;
-  player.effectSource = null;
-}
-
-function isAnomalyTurboActive(player, nowMs) {
-  if (
-    player.effectType !== ANOMALY_EFFECT_TYPE ||
-    !Number.isFinite(player.effectEndsAt)
-  ) {
-    return false;
-  }
-
-  if (nowMs < player.effectEndsAt) {
-    return true;
-  }
-
-  clearPlayerEffect(player);
-  return false;
 }
 
 function applyAnomalyPickup(player, nowMs) {
@@ -713,19 +929,26 @@ function applyAnomalyPickup(player, nowMs) {
   }
 
   anomalyState.active = false;
-  player.effectType = ANOMALY_EFFECT_TYPE;
-  player.effectEndsAt = nowMs + ANOMALY_EFFECT_DURATION_MS;
-  player.effectSource = "anomaly";
+  addOrRefreshEffect(player, ANOMALY_EFFECT_TYPE, nowMs, "anomaly", {
+    durationMs: ANOMALY_EFFECT_DURATION_MS,
+    data: {
+      accelMultiplier: ANOMALY_ACCEL_MULTIPLIER,
+      boostImpulseMultiplier: ANOMALY_BOOST_IMPULSE_MULTIPLIER,
+      maxSpeedMultiplier: ANOMALY_MAX_SPEED_MULTIPLIER
+    }
+  });
 }
 
 function simulatePlayer(player, dt, nowMs) {
   const { keys, quat, vel, pos } = player;
-  const hasAnomalyTurbo = isAnomalyTurboActive(player, nowMs);
-  const accelerationMultiplier = hasAnomalyTurbo ? ANOMALY_ACCEL_MULTIPLIER : 1;
-  const boostImpulseMultiplier = hasAnomalyTurbo
-    ? ANOMALY_BOOST_IMPULSE_MULTIPLIER
+  pruneExpiredEffects(player, nowMs);
+  const turboEffect = getActiveEffect(player, EFFECT_TYPES.TURBO, nowMs);
+  const turboData = turboEffect ? getTurboEffectData(turboEffect) : null;
+  const accelerationMultiplier = turboData ? turboData.accelMultiplier : 1;
+  const boostImpulseMultiplier = turboData
+    ? turboData.boostImpulseMultiplier
     : 1;
-  const speedCapMultiplier = hasAnomalyTurbo ? ANOMALY_MAX_SPEED_MULTIPLIER : 1;
+  const speedCapMultiplier = turboData ? turboData.maxSpeedMultiplier : 1;
 
   const yawInput = (keys.a ? 1 : 0) + (keys.d ? -1 : 0);
   const pitchInput = (keys.up ? 1 : 0) + (keys.down ? -1 : 0);
@@ -804,7 +1027,12 @@ function simulatePlayer(player, dt, nowMs) {
   pos.z += vel.z * dt;
 
   applyAnomalyPickup(player, nowMs);
-  applyBonusPickups(player, nowMs);
+  applyEffectPickups(player, nowMs);
+  const pickupRadiusSq = hasActiveEffect(player, EFFECT_TYPES.MAGNET, nowMs)
+    ? BONUS_PICKUP_RADIUS_SQ * MAGNET_PICKUP_RADIUS_MULTIPLIER
+    : BONUS_PICKUP_RADIUS_SQ;
+  applyBonusPickups(player, nowMs, pickupRadiusSq);
+  updateEffectDerivedData(player, nowMs);
   applyDeposit(player);
 }
 
@@ -821,14 +1049,7 @@ function buildSnapshot(nowMs) {
       quat: player.quat,
       cargo: player.cargo,
       score: player.score,
-      effect:
-        player.effectType && nowMs < player.effectEndsAt
-          ? {
-              type: player.effectType,
-              source: player.effectSource,
-              remainingMs: Math.max(0, player.effectEndsAt - nowMs)
-            }
-          : null
+      effects: serializePlayerEffects(player, nowMs)
     };
   }
 
@@ -873,6 +1094,24 @@ function buildHotspotsSnapshot(nowMs) {
   return snapshotHotspots;
 }
 
+function buildEffectPickupsSnapshot(nowMs) {
+  const snapshotEffectPickups = {};
+  const pickupIds = Object.keys(effectPickups);
+  for (let i = 0; i < pickupIds.length; i += 1) {
+    const id = pickupIds[i];
+    const pickup = effectPickups[id];
+    snapshotEffectPickups[id] = {
+      id: pickup.id,
+      type: pickup.type,
+      pos: pickup.pos,
+      active: pickup.active,
+      respawnMs: pickup.active ? 0 : Math.max(0, pickup.respawnAt - nowMs)
+    };
+  }
+
+  return snapshotEffectPickups;
+}
+
 function buildCometSnapshot(nowMs) {
   return {
     active: cometState.active,
@@ -897,6 +1136,7 @@ function broadcastSnapshots(serverTimeMs) {
   const snapshotPlayers = buildSnapshot(serverTimeMs);
   const snapshotBonuses = buildBonusesSnapshot();
   const snapshotHotspots = buildHotspotsSnapshot(serverTimeMs);
+  const snapshotEffectPickups = buildEffectPickupsSnapshot(serverTimeMs);
   const snapshotComet = buildCometSnapshot(serverTimeMs);
   const snapshotAnomaly = buildAnomalySnapshot(serverTimeMs);
   const playerIds = Object.keys(players);
@@ -916,6 +1156,7 @@ function broadcastSnapshots(serverTimeMs) {
         players: snapshotPlayers,
         bonuses: snapshotBonuses,
         hotspots: snapshotHotspots,
+        effectPickups: snapshotEffectPickups,
         comet: snapshotComet,
         anomaly: snapshotAnomaly
       })
@@ -932,6 +1173,7 @@ function tickSimulation() {
   maybeSpawnBonuses(now);
   updateCometEvent(now);
   updateAnomalyEvent(now);
+  updateEffectPickups(now);
   updateBonusDrift(dt);
   cleanupInactiveBonuses(now);
 

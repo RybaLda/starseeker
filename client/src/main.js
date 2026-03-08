@@ -203,10 +203,28 @@ scene.add(ship);
 
 const bonusGroup = new THREE.Group();
 scene.add(bonusGroup);
+const effectPickupGroup = new THREE.Group();
+scene.add(effectPickupGroup);
 const hotspotGroup = new THREE.Group();
 scene.add(hotspotGroup);
 const anomalyGroup = new THREE.Group();
 scene.add(anomalyGroup);
+
+const EFFECT_TYPE_LABEL = {
+  turbo: "Turbo",
+  shield: "Shield",
+  magnet: "Magnet",
+  ping: "Ping",
+  jammer: "Jammer"
+};
+
+const EFFECT_COLORS = {
+  turbo: { core: 0xff8f4a, ring: 0xffc48d },
+  shield: { core: 0x6ebcff, ring: 0xbee0ff },
+  magnet: { core: 0x8cf783, ring: 0xcafec0 },
+  ping: { core: 0xf9f07a, ring: 0xfff7b8 },
+  jammer: { core: 0xd58cff, ring: 0xe6c2ff }
+};
 
 function createBonusMesh(source = "ambient") {
   const isComet = source === "comet";
@@ -239,6 +257,38 @@ function createBonusMesh(source = "ambient") {
   bonusMesh.userData.ring = bonusRing;
 
   return bonusMesh;
+}
+
+function createEffectPickupMesh(effectType) {
+  const colors = EFFECT_COLORS[effectType] || EFFECT_COLORS.turbo;
+  const pickupMesh = new THREE.Group();
+
+  const core = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.32, 0),
+    new THREE.MeshStandardMaterial({
+      color: colors.core,
+      emissive: colors.core,
+      emissiveIntensity: 0.45,
+      flatShading: true
+    })
+  );
+  pickupMesh.add(core);
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(0.56, 0.055, 8, 22),
+    new THREE.MeshBasicMaterial({
+      color: colors.ring,
+      transparent: true,
+      opacity: 0.42
+    })
+  );
+  ring.rotation.x = Math.PI / 2;
+  pickupMesh.add(ring);
+
+  pickupMesh.userData.core = core;
+  pickupMesh.userData.ring = ring;
+  pickupMesh.userData.effectType = effectType;
+  return pickupMesh;
 }
 
 function createHotspotMesh() {
@@ -309,6 +359,7 @@ function createAnomalyMesh() {
 
 function createRemoteShipMesh() {
   const remoteShip = new THREE.Group();
+  const materials = [];
 
   const remoteBody = new THREE.Mesh(
     new THREE.BoxGeometry(0.8, 0.32, 1.7),
@@ -317,6 +368,7 @@ function createRemoteShipMesh() {
       flatShading: true
     })
   );
+  materials.push(remoteBody.material);
   remoteShip.add(remoteBody);
 
   const remoteCockpit = new THREE.Mesh(
@@ -326,6 +378,7 @@ function createRemoteShipMesh() {
       flatShading: true
     })
   );
+  materials.push(remoteCockpit.material);
   remoteCockpit.position.set(0, 0.2, 0.2);
   remoteShip.add(remoteCockpit);
 
@@ -336,13 +389,16 @@ function createRemoteShipMesh() {
       flatShading: true
     })
   );
+  materials.push(remoteLeftWing.material);
   remoteLeftWing.position.set(-0.75, -0.02, 0);
   remoteShip.add(remoteLeftWing);
 
   const remoteRightWing = remoteLeftWing.clone();
   remoteRightWing.position.x = 0.75;
+  materials.push(remoteRightWing.material);
   remoteShip.add(remoteRightWing);
 
+  remoteShip.userData.materials = materials;
   return remoteShip;
 }
 
@@ -460,8 +516,8 @@ const flightState = {
   cometRemainingMs: 0,
   anomalyActive: false,
   anomalyTtlMs: 0,
-  effectType: null,
-  effectRemainingMs: 0
+  activeEffects: [],
+  pingTargetBonusIds: new Set()
 };
 const playerStatsById = new Map();
 
@@ -472,6 +528,7 @@ const REMOTE_INTERPOLATION_DELAY_MS = 130;
 const REMOTE_BUFFER_SIZE = 5;
 const remotePlayers = new Map();
 const bonusVisuals = new Map();
+const effectPickupVisuals = new Map();
 const hotspotVisuals = new Map();
 let anomalyVisual = null;
 let anomalyPulseSeed = Math.random() * Math.PI * 2;
@@ -520,6 +577,48 @@ const physicalPressed = {
 
 const controlKeyCodes = Object.keys(physicalPressed);
 
+function parseEffects(rawEffects) {
+  const effects = Array.isArray(rawEffects) ? rawEffects : [];
+  const parsed = [];
+  for (let i = 0; i < effects.length; i += 1) {
+    const effect = effects[i] || {};
+    if (typeof effect.type !== "string") {
+      continue;
+    }
+    parsed.push({
+      type: effect.type,
+      source: typeof effect.source === "string" ? effect.source : "unknown",
+      remainingMs: Math.max(0, Number(effect.remainingMs) || 0),
+      data:
+        effect.data && typeof effect.data === "object" ? effect.data : null
+    });
+  }
+  parsed.sort((left, right) => left.remainingMs - right.remainingMs);
+  return parsed;
+}
+
+function summarizeEffects(effects) {
+  if (!effects || effects.length === 0) {
+    return "none";
+  }
+  const labels = [];
+  for (let i = 0; i < effects.length; i += 1) {
+    const effect = effects[i];
+    const label = EFFECT_TYPE_LABEL[effect.type] || effect.type;
+    labels.push(`${label}(${Math.ceil(effect.remainingMs / 1000)}s)`);
+  }
+  return labels.join(", ");
+}
+
+function hasEffect(effects, type) {
+  for (let i = 0; i < effects.length; i += 1) {
+    if (effects[i].type === type) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function updateHud() {
   const serverStatus = flightState.serverConnected
     ? "connected"
@@ -543,11 +642,7 @@ function updateHud() {
         ? `active (${Math.ceil(flightState.anomalyTtlMs / 1000)}s)`
         : "idle"
     }`,
-    `Effect: ${
-      flightState.effectType
-        ? `${flightState.effectType} (${Math.ceil(flightState.effectRemainingMs / 1000)}s)`
-        : "none"
-    }`,
+    `Effects: ${summarizeEffects(flightState.activeEffects)}`,
     `Server: ${serverStatus}`
   ].join("\n");
 }
@@ -564,9 +659,10 @@ function updatePlayersPanel() {
     const id = sortedIds[i];
     const stats = playerStatsById.get(id);
     const youLabel = stats.isYou ? " (you)" : "";
-    const effectLabel = stats.effectType
-      ? ` E:${stats.effectType}(${Math.ceil(stats.effectRemainingMs / 1000)}s)`
-      : "";
+    const effectLabel =
+      stats.effectsSummary && stats.effectsSummary !== "none"
+        ? ` E:${stats.effectsSummary}`
+        : "";
     lines.push(
       `${id}${youLabel}  C:${stats.cargo}  S:${stats.score}${effectLabel}`
     );
@@ -757,10 +853,29 @@ function ensureRemotePlayerState(playerId) {
     ship: remoteShip,
     buffer: [],
     velocity: new THREE.Vector3(0, 0, 0),
-    initialized: false
+    initialized: false,
+    jammed: false
   };
   remotePlayers.set(playerId, remoteState);
   return remoteState;
+}
+
+function applyRemoteShipAppearance(remoteState) {
+  const materials = Array.isArray(remoteState.ship.userData.materials)
+    ? remoteState.ship.userData.materials
+    : [];
+  const jammed = Boolean(remoteState.jammed);
+  const opacity = jammed ? 0.16 : 1;
+
+  for (let i = 0; i < materials.length; i += 1) {
+    const material = materials[i];
+    if (!material) {
+      continue;
+    }
+    material.transparent = jammed;
+    material.opacity = opacity;
+    material.depthWrite = !jammed;
+  }
 }
 
 function removeRemotePlayerState(playerId) {
@@ -793,6 +908,18 @@ function clearBonusVisuals() {
       bonusGroup.remove(bonusVisual.mesh);
     }
     bonusVisuals.delete(bonusId);
+  }
+}
+
+function clearEffectPickupVisuals() {
+  const pickupIds = Array.from(effectPickupVisuals.keys());
+  for (let i = 0; i < pickupIds.length; i += 1) {
+    const pickupId = pickupIds[i];
+    const pickupVisual = effectPickupVisuals.get(pickupId);
+    if (pickupVisual) {
+      effectPickupGroup.remove(pickupVisual.mesh);
+    }
+    effectPickupVisuals.delete(pickupId);
   }
 }
 
@@ -844,7 +971,8 @@ function syncBonusesFromSnapshot(bonusesById) {
         source,
         baseY: y,
         bobPhase: Math.random() * Math.PI * 2,
-        spinRate: source === "comet" ? 1.9 : 0.8 + Math.random() * 0.7
+        spinRate: source === "comet" ? 1.9 : 0.8 + Math.random() * 0.7,
+        pingHighlighted: false
       };
       bonusVisuals.set(bonusId, bonusVisual);
     }
@@ -867,10 +995,80 @@ function syncBonusesFromSnapshot(bonusesById) {
   }
 }
 
-function updateBonusVisuals(nowMs, dt) {
-  const visuals = Array.from(bonusVisuals.values());
+function syncEffectPickupsFromSnapshot(effectPickupsById) {
+  const snapshotPickups = effectPickupsById || {};
+  const seenPickupIds = new Set();
+  const pickupIds = Object.keys(snapshotPickups);
+
+  for (let i = 0; i < pickupIds.length; i += 1) {
+    const pickupId = pickupIds[i];
+    const pickupState = snapshotPickups[pickupId] || {};
+    if (!pickupState.active) {
+      continue;
+    }
+
+    const pos = pickupState.pos || {};
+    const x = Number(pos.x) || 0;
+    const y = Number(pos.y) || 0;
+    const z = Number(pos.z) || 0;
+    const effectType =
+      typeof pickupState.type === "string" ? pickupState.type : "turbo";
+    seenPickupIds.add(pickupId);
+
+    let pickupVisual = effectPickupVisuals.get(pickupId);
+    if (!pickupVisual) {
+      const mesh = createEffectPickupMesh(effectType);
+      effectPickupGroup.add(mesh);
+      pickupVisual = {
+        mesh,
+        effectType,
+        baseY: y,
+        phase: Math.random() * Math.PI * 2
+      };
+      effectPickupVisuals.set(pickupId, pickupVisual);
+    }
+
+    pickupVisual.baseY = y;
+    pickupVisual.mesh.position.set(x, y, z);
+  }
+
+  const existingIds = Array.from(effectPickupVisuals.keys());
+  for (let i = 0; i < existingIds.length; i += 1) {
+    const pickupId = existingIds[i];
+    if (seenPickupIds.has(pickupId)) {
+      continue;
+    }
+    const pickupVisual = effectPickupVisuals.get(pickupId);
+    if (pickupVisual) {
+      effectPickupGroup.remove(pickupVisual.mesh);
+    }
+    effectPickupVisuals.delete(pickupId);
+  }
+}
+
+function updateEffectPickupVisuals(nowMs, dt) {
+  const visuals = Array.from(effectPickupVisuals.values());
   for (let i = 0; i < visuals.length; i += 1) {
     const visual = visuals[i];
+    const ring = visual.mesh.userData.ring;
+    const core = visual.mesh.userData.core;
+    const phase = nowMs * 0.004 + visual.phase;
+    visual.mesh.rotation.y += dt * 0.9;
+    visual.mesh.position.y = visual.baseY + Math.sin(phase) * 0.2;
+    if (ring?.material) {
+      ring.material.opacity = 0.26 + 0.22 * (0.5 + 0.5 * Math.sin(phase * 1.2));
+    }
+    if (core?.material) {
+      core.material.emissiveIntensity = 0.34 + 0.26 * (0.5 + 0.5 * Math.sin(phase));
+    }
+  }
+}
+
+function updateBonusVisuals(nowMs, dt) {
+  const pingTargets = flightState.pingTargetBonusIds;
+  const bonusEntries = Array.from(bonusVisuals.entries());
+  for (let i = 0; i < bonusEntries.length; i += 1) {
+    const [bonusId, visual] = bonusEntries[i];
     const isComet = visual.source === "comet";
     const bobAmplitude = isComet ? 0.12 : 0.2;
     const bobFrequency = isComet ? 0.0044 : 0.003;
@@ -887,6 +1085,22 @@ function updateBonusVisuals(nowMs, dt) {
       if (ring?.material) {
         ring.material.opacity = 0.42 + 0.2 * Math.sin(nowMs * 0.006 + visual.bobPhase);
       }
+    }
+
+    const core = visual.mesh.userData.core;
+    const ring = visual.mesh.userData.ring;
+    const pingHighlighted = pingTargets.has(bonusId);
+    visual.pingHighlighted = pingHighlighted;
+    if (core?.material && !isComet) {
+      core.material.emissiveIntensity = pingHighlighted
+        ? 1.05 + 0.22 * Math.sin(nowMs * 0.012 + visual.bobPhase)
+        : 0.6;
+    }
+    if (ring?.material && !isComet) {
+      ring.material.opacity = pingHighlighted
+        ? 0.74 + 0.18 * Math.sin(nowMs * 0.01 + visual.bobPhase)
+        : 0.45;
+      ring.material.color.setHex(pingHighlighted ? 0xfff5b5 : 0xffe9b3);
     }
   }
 }
@@ -1019,19 +1233,13 @@ function syncPlayerStatsFromSnapshot(playersById, localPlayerId) {
   for (let i = 0; i < ids.length; i += 1) {
     const id = ids[i];
     const state = playersById[id] || {};
-    const effect = state.effect || null;
-    const effectType =
-      effect && typeof effect.type === "string" ? effect.type : null;
-    const effectRemainingMs = effectType
-      ? Math.max(0, Number(effect.remainingMs) || 0)
-      : 0;
+    const effects = parseEffects(state.effects);
     seenIds.add(id);
     playerStatsById.set(id, {
       cargo: Math.max(0, Number(state.cargo) || 0),
       score: Math.max(0, Number(state.score) || 0),
       isYou: id === localPlayerId,
-      effectType,
-      effectRemainingMs
+      effectsSummary: summarizeEffects(effects)
     });
   }
 
@@ -1057,6 +1265,8 @@ function syncRemotePlayersFromSnapshot(snapshotTime, playersById, localPlayerId)
 
     seenRemoteIds.add(playerId);
     const remoteState = ensureRemotePlayerState(playerId);
+    const effects = parseEffects(playersById[playerId]?.effects);
+    remoteState.jammed = hasEffect(effects, "jammer");
     pushStateToBuffer(
       remoteState.buffer,
       REMOTE_BUFFER_SIZE,
@@ -1118,6 +1328,8 @@ function applyRemotePlayersInterpolation(nowMs, dt) {
     if (mode === "empty") {
       continue;
     }
+
+    applyRemoteShipAppearance(remoteState);
 
     if (!remoteState.initialized) {
       remoteState.ship.position.copy(remoteInterpolationPosition);
@@ -1182,14 +1394,15 @@ function connectToServer() {
     clearRemotePlayers();
     clearPlayerStats();
     clearBonusVisuals();
+    clearEffectPickupVisuals();
     clearHotspotVisuals();
     clearAnomalyVisual();
     flightState.cometActive = false;
     flightState.cometRemainingMs = 0;
     flightState.anomalyActive = false;
     flightState.anomalyTtlMs = 0;
-    flightState.effectType = null;
-    flightState.effectRemainingMs = 0;
+    flightState.activeEffects = [];
+    flightState.pingTargetBonusIds = new Set();
     sendInputState();
   });
 
@@ -1213,6 +1426,7 @@ function connectToServer() {
 
       const players = message.players || {};
       syncBonusesFromSnapshot(message.bonuses || {});
+      syncEffectPickupsFromSnapshot(message.effectPickups || {});
       syncHotspotsFromSnapshot(message.hotspots || {});
       syncAnomalyFromSnapshot(message.anomaly || {});
       const cometState = message.comet || {};
@@ -1229,12 +1443,13 @@ function connectToServer() {
 
       flightState.cargo = Math.max(0, Number(myPlayer.cargo) || 0);
       flightState.score = Math.max(0, Number(myPlayer.score) || 0);
-      const effect = myPlayer.effect || null;
-      flightState.effectType =
-        effect && typeof effect.type === "string" ? effect.type : null;
-      flightState.effectRemainingMs = flightState.effectType
-        ? Math.max(0, Number(effect.remainingMs) || 0)
-        : 0;
+      const effects = parseEffects(myPlayer.effects);
+      flightState.activeEffects = effects;
+      const pingEffect = effects.find((effect) => effect.type === "ping") || null;
+      const pingTargetIds = Array.isArray(pingEffect?.data?.targetBonusIds)
+        ? pingEffect.data.targetBonusIds
+        : [];
+      flightState.pingTargetBonusIds = new Set(pingTargetIds);
 
       const parsedSnapshotTime = Number(message.t);
       const snapshotTime = Number.isFinite(parsedSnapshotTime)
@@ -1251,14 +1466,15 @@ function connectToServer() {
     clearRemotePlayers();
     clearPlayerStats();
     clearBonusVisuals();
+    clearEffectPickupVisuals();
     clearHotspotVisuals();
     clearAnomalyVisual();
     flightState.cometActive = false;
     flightState.cometRemainingMs = 0;
     flightState.anomalyActive = false;
     flightState.anomalyTtlMs = 0;
-    flightState.effectType = null;
-    flightState.effectRemainingMs = 0;
+    flightState.activeEffects = [];
+    flightState.pingTargetBonusIds = new Set();
     window.setTimeout(connectToServer, 1500);
   });
 
@@ -1338,6 +1554,7 @@ function animate() {
   stationRing.rotation.z += 0.0016 * dt * 60;
   depositZone.material.opacity = 0.26 + 0.12 * Math.sin(nowMs * 0.004);
   updateBonusVisuals(nowMs, dt);
+  updateEffectPickupVisuals(nowMs, dt);
   updateHotspotVisuals(nowMs);
   updateAnomalyVisual(nowMs);
 
