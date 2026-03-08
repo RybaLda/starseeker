@@ -47,6 +47,16 @@ const COMET_TRAIL_POINT_INTERVAL_MS = 300;
 const COMET_TRAIL_STEP_UNITS = 2.8;
 const COMET_BONUS_TTL_MS = 32000;
 const COMET_BONUS_VALUE = 1;
+const ANOMALY_EVENT_INITIAL_DELAY_MS = 20000;
+const ANOMALY_EVENT_INTERVAL_MS = 95000;
+const ANOMALY_LIFETIME_MS = 26000;
+const ANOMALY_TRIGGER_RADIUS = 3.4;
+const ANOMALY_TRIGGER_RADIUS_SQ = ANOMALY_TRIGGER_RADIUS * ANOMALY_TRIGGER_RADIUS;
+const ANOMALY_EFFECT_TYPE = "anomaly_turbo";
+const ANOMALY_EFFECT_DURATION_MS = 9000;
+const ANOMALY_ACCEL_MULTIPLIER = 2.1;
+const ANOMALY_BOOST_IMPULSE_MULTIPLIER = 1.7;
+const ANOMALY_MAX_SPEED_MULTIPLIER = 1.5;
 const BONUS_SEED_NEAR_STATION = [
   { x: 0, y: 1.3, z: 9.4 },
   { x: -4.8, y: 1.5, z: 7.3 },
@@ -71,6 +81,9 @@ const INITIAL_PLAYER_STATE = {
   },
   cargo: 0,
   score: 0,
+  effectType: null,
+  effectEndsAt: 0,
+  effectSource: null,
   boostCooldown: 0,
   previousShift: false
 };
@@ -95,6 +108,17 @@ const cometState = {
   trailSpawnIndex: 0,
   lastTrailSpawnAt: 0
 };
+const anomalyState = {
+  id: null,
+  pos: { x: 0, y: 1.2, z: 0 },
+  active: false,
+  spawnedAt: 0,
+  expiresAt: 0,
+  effectType: ANOMALY_EFFECT_TYPE,
+  effectDurationMs: ANOMALY_EFFECT_DURATION_MS,
+  nextAt: lastTickAt + ANOMALY_EVENT_INITIAL_DELAY_MS
+};
+let anomalyCounter = 0;
 
 console.log(`[server] WebSocket server is running on ws://localhost:${PORT}`);
 
@@ -138,6 +162,16 @@ function randomDriftVector() {
     x: Math.cos(angle) * speed,
     y: vertical,
     z: Math.sin(angle) * speed
+  };
+}
+
+function randomAnomalyPosition() {
+  const angle = randomInRange(-0.09, 0.09);
+  const radius = randomInRange(18, 28);
+  return {
+    x: Math.sin(angle) * radius,
+    y: randomInRange(1.05, 1.7),
+    z: -Math.cos(angle) * radius
   };
 }
 
@@ -356,6 +390,31 @@ function updateCometEvent(nowMs) {
 
   if (nowMs >= cometState.endsAt) {
     cometState.active = false;
+  }
+}
+
+function spawnAnomaly(nowMs) {
+  anomalyCounter += 1;
+  anomalyState.id = `a${anomalyCounter}`;
+  anomalyState.pos = randomAnomalyPosition();
+  anomalyState.active = true;
+  anomalyState.spawnedAt = nowMs;
+  anomalyState.expiresAt = nowMs + ANOMALY_LIFETIME_MS;
+  anomalyState.nextAt = nowMs + ANOMALY_EVENT_INTERVAL_MS;
+  console.log("[server] anomaly spawned");
+}
+
+function updateAnomalyEvent(nowMs) {
+  if (!anomalyState.active && nowMs >= anomalyState.nextAt) {
+    spawnAnomaly(nowMs);
+  }
+
+  if (!anomalyState.active) {
+    return;
+  }
+
+  if (nowMs >= anomalyState.expiresAt) {
+    anomalyState.active = false;
   }
 }
 
@@ -618,8 +677,55 @@ function applyBonusPickups(player, nowMs) {
   }
 }
 
+function clearPlayerEffect(player) {
+  player.effectType = null;
+  player.effectEndsAt = 0;
+  player.effectSource = null;
+}
+
+function isAnomalyTurboActive(player, nowMs) {
+  if (
+    player.effectType !== ANOMALY_EFFECT_TYPE ||
+    !Number.isFinite(player.effectEndsAt)
+  ) {
+    return false;
+  }
+
+  if (nowMs < player.effectEndsAt) {
+    return true;
+  }
+
+  clearPlayerEffect(player);
+  return false;
+}
+
+function applyAnomalyPickup(player, nowMs) {
+  if (!anomalyState.active) {
+    return;
+  }
+
+  const dx = player.pos.x - anomalyState.pos.x;
+  const dy = player.pos.y - anomalyState.pos.y;
+  const dz = player.pos.z - anomalyState.pos.z;
+  const distanceSq = dx * dx + dy * dy + dz * dz;
+  if (distanceSq > ANOMALY_TRIGGER_RADIUS_SQ) {
+    return;
+  }
+
+  anomalyState.active = false;
+  player.effectType = ANOMALY_EFFECT_TYPE;
+  player.effectEndsAt = nowMs + ANOMALY_EFFECT_DURATION_MS;
+  player.effectSource = "anomaly";
+}
+
 function simulatePlayer(player, dt, nowMs) {
   const { keys, quat, vel, pos } = player;
+  const hasAnomalyTurbo = isAnomalyTurboActive(player, nowMs);
+  const accelerationMultiplier = hasAnomalyTurbo ? ANOMALY_ACCEL_MULTIPLIER : 1;
+  const boostImpulseMultiplier = hasAnomalyTurbo
+    ? ANOMALY_BOOST_IMPULSE_MULTIPLIER
+    : 1;
+  const speedCapMultiplier = hasAnomalyTurbo ? ANOMALY_MAX_SPEED_MULTIPLIER : 1;
 
   const yawInput = (keys.a ? 1 : 0) + (keys.d ? -1 : 0);
   const pitchInput = (keys.up ? 1 : 0) + (keys.down ? -1 : 0);
@@ -660,14 +766,14 @@ function simulatePlayer(player, dt, nowMs) {
   }
 
   if (keys.w) {
-    vel.x += forward.x * ACCELERATION * dt;
-    vel.y += forward.y * ACCELERATION * dt;
-    vel.z += forward.z * ACCELERATION * dt;
+    vel.x += forward.x * ACCELERATION * accelerationMultiplier * dt;
+    vel.y += forward.y * ACCELERATION * accelerationMultiplier * dt;
+    vel.z += forward.z * ACCELERATION * accelerationMultiplier * dt;
   }
   if (keys.s) {
-    vel.x -= forward.x * REVERSE_ACCELERATION * dt;
-    vel.y -= forward.y * REVERSE_ACCELERATION * dt;
-    vel.z -= forward.z * REVERSE_ACCELERATION * dt;
+    vel.x -= forward.x * REVERSE_ACCELERATION * accelerationMultiplier * dt;
+    vel.y -= forward.y * REVERSE_ACCELERATION * accelerationMultiplier * dt;
+    vel.z -= forward.z * REVERSE_ACCELERATION * accelerationMultiplier * dt;
   }
 
   if (keys.space) {
@@ -681,9 +787,9 @@ function simulatePlayer(player, dt, nowMs) {
   }
 
   if (keys.shift && !player.previousShift && player.boostCooldown <= 0) {
-    vel.x += forward.x * BOOST_IMPULSE;
-    vel.y += forward.y * BOOST_IMPULSE;
-    vel.z += forward.z * BOOST_IMPULSE;
+    vel.x += forward.x * BOOST_IMPULSE * boostImpulseMultiplier;
+    vel.y += forward.y * BOOST_IMPULSE * boostImpulseMultiplier;
+    vel.z += forward.z * BOOST_IMPULSE * boostImpulseMultiplier;
     player.boostCooldown = BOOST_COOLDOWN;
   }
   player.previousShift = keys.shift;
@@ -691,17 +797,18 @@ function simulatePlayer(player, dt, nowMs) {
   vel.x = exponentialDamping(vel.x, DRAG_DAMP, dt);
   vel.y = exponentialDamping(vel.y, DRAG_DAMP, dt);
   vel.z = exponentialDamping(vel.z, DRAG_DAMP, dt);
-  clampSpeed(vel, MAX_SPEED);
+  clampSpeed(vel, MAX_SPEED * speedCapMultiplier);
 
   pos.x += vel.x * dt;
   pos.y += vel.y * dt;
   pos.z += vel.z * dt;
 
+  applyAnomalyPickup(player, nowMs);
   applyBonusPickups(player, nowMs);
   applyDeposit(player);
 }
 
-function buildSnapshot() {
+function buildSnapshot(nowMs) {
   const snapshotPlayers = {};
   const playerIds = Object.keys(players);
 
@@ -713,7 +820,15 @@ function buildSnapshot() {
       vel: player.vel,
       quat: player.quat,
       cargo: player.cargo,
-      score: player.score
+      score: player.score,
+      effect:
+        player.effectType && nowMs < player.effectEndsAt
+          ? {
+              type: player.effectType,
+              source: player.effectSource,
+              remainingMs: Math.max(0, player.effectEndsAt - nowMs)
+            }
+          : null
     };
   }
 
@@ -766,11 +881,24 @@ function buildCometSnapshot(nowMs) {
   };
 }
 
+function buildAnomalySnapshot(nowMs) {
+  return {
+    id: anomalyState.id,
+    pos: anomalyState.pos,
+    active: anomalyState.active,
+    ttlMs: anomalyState.active ? Math.max(0, anomalyState.expiresAt - nowMs) : 0,
+    effectType: anomalyState.effectType,
+    effectDurationMs: anomalyState.effectDurationMs,
+    nextAt: anomalyState.nextAt
+  };
+}
+
 function broadcastSnapshots(serverTimeMs) {
-  const snapshotPlayers = buildSnapshot();
+  const snapshotPlayers = buildSnapshot(serverTimeMs);
   const snapshotBonuses = buildBonusesSnapshot();
   const snapshotHotspots = buildHotspotsSnapshot(serverTimeMs);
   const snapshotComet = buildCometSnapshot(serverTimeMs);
+  const snapshotAnomaly = buildAnomalySnapshot(serverTimeMs);
   const playerIds = Object.keys(players);
 
   for (let i = 0; i < playerIds.length; i += 1) {
@@ -788,7 +916,8 @@ function broadcastSnapshots(serverTimeMs) {
         players: snapshotPlayers,
         bonuses: snapshotBonuses,
         hotspots: snapshotHotspots,
-        comet: snapshotComet
+        comet: snapshotComet,
+        anomaly: snapshotAnomaly
       })
     );
   }
@@ -802,6 +931,7 @@ function tickSimulation() {
   maybeMigrateHotspots(now);
   maybeSpawnBonuses(now);
   updateCometEvent(now);
+  updateAnomalyEvent(now);
   updateBonusDrift(dt);
   cleanupInactiveBonuses(now);
 
