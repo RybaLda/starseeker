@@ -19,6 +19,8 @@ const DEPOSIT_RADIUS = 4.2;
 const DEPOSIT_RADIUS_SQ = DEPOSIT_RADIUS * DEPOSIT_RADIUS;
 const BONUS_PICKUP_RADIUS = 1.5;
 const BONUS_PICKUP_RADIUS_SQ = BONUS_PICKUP_RADIUS * BONUS_PICKUP_RADIUS;
+const MAGNET_PICKUP_RADIUS = 5.25;
+const MAGNET_PICKUP_RADIUS_SQ = MAGNET_PICKUP_RADIUS * MAGNET_PICKUP_RADIUS;
 const HOTSPOT_COUNT = 3;
 const HOTSPOT_RADIUS = 18;
 const HOTSPOT_MIN_CENTER_DISTANCE = 24;
@@ -65,13 +67,14 @@ const EFFECT_PICKUP_RESPAWN_MS = 18000;
 const TURBO_ACCEL_MULTIPLIER = 1.5;
 const TURBO_BOOST_IMPULSE_MULTIPLIER = 1.35;
 const TURBO_MAX_SPEED_MULTIPLIER = 1.25;
-const MAGNET_PICKUP_RADIUS_MULTIPLIER = 2.25;
+const MAGNET_PICKUP_RADIUS_MULTIPLIER =
+  MAGNET_PICKUP_RADIUS / BONUS_PICKUP_RADIUS;
 const SHIELD_CHARGES = 2;
 const PING_TARGET_COUNT = 6;
 const EFFECT_PICKUP_LAYOUT = [
   { id: "ep_turbo", type: EFFECT_TYPES.TURBO, pos: { x: -3.6, y: 1.2, z: 12.2 } },
   { id: "ep_shield", type: EFFECT_TYPES.SHIELD, pos: { x: -1.8, y: 1.2, z: 12.2 } },
-  { id: "ep_magnet", type: EFFECT_TYPES.MAGNET, pos: { x: 0, y: 1.2, z: 12.2 } },
+  { id: "ep_magnet", type: EFFECT_TYPES.MAGNET, pos: { x: 0, y: 1.2, z: 12.0 } },
   { id: "ep_ping", type: EFFECT_TYPES.PING, pos: { x: 1.8, y: 1.2, z: 12.2 } },
   { id: "ep_jammer", type: EFFECT_TYPES.JAMMER, pos: { x: 3.6, y: 1.2, z: 12.2 } }
 ];
@@ -646,6 +649,16 @@ function consumeEffectPickup(player, pickup, nowMs) {
     return;
   }
 
+  if (pickup.type === EFFECT_TYPES.MAGNET) {
+    addOrRefreshEffect(player, EFFECT_TYPES.MAGNET, nowMs, "pickup", {
+      data: {
+        pickupRadius: MAGNET_PICKUP_RADIUS,
+        pickupRadiusMultiplier: MAGNET_PICKUP_RADIUS_MULTIPLIER
+      }
+    });
+    return;
+  }
+
   addOrRefreshEffect(player, pickup.type, nowMs, "pickup");
 }
 
@@ -1028,8 +1041,12 @@ function simulatePlayer(player, dt, nowMs) {
 
   applyAnomalyPickup(player, nowMs);
   applyEffectPickups(player, nowMs);
-  const pickupRadiusSq = hasActiveEffect(player, EFFECT_TYPES.MAGNET, nowMs)
-    ? BONUS_PICKUP_RADIUS_SQ * MAGNET_PICKUP_RADIUS_MULTIPLIER
+  const magnetEffect = getActiveEffect(player, EFFECT_TYPES.MAGNET, nowMs);
+  const magnetPickupRadius = Number(magnetEffect?.data?.pickupRadius) || 0;
+  const pickupRadiusSq = magnetEffect
+    ? magnetPickupRadius > BONUS_PICKUP_RADIUS
+      ? magnetPickupRadius * magnetPickupRadius
+      : MAGNET_PICKUP_RADIUS_SQ
     : BONUS_PICKUP_RADIUS_SQ;
   applyBonusPickups(player, nowMs, pickupRadiusSq);
   updateEffectDerivedData(player, nowMs);

@@ -149,6 +149,8 @@ scene.add(station);
 
 const DEPOSIT_POINT = new THREE.Vector3(0, 1.2, 0);
 const DEPOSIT_RADIUS = 4.2;
+const BONUS_PICKUP_RADIUS = 1.5;
+const MAGNET_PICKUP_RADIUS = 5.25;
 const depositZone = new THREE.Mesh(
   new THREE.RingGeometry(DEPOSIT_RADIUS - 0.26, DEPOSIT_RADIUS + 0.26, 56),
   new THREE.MeshBasicMaterial({
@@ -199,6 +201,26 @@ ship.add(rightWing);
 
 ship.position.set(0, 1.2, 14);
 ship.quaternion.set(0, 0, 0, 1);
+
+const magnetRangeIndicator = new THREE.Mesh(
+  new THREE.RingGeometry(
+    MAGNET_PICKUP_RADIUS - 0.12,
+    MAGNET_PICKUP_RADIUS + 0.12,
+    64
+  ),
+  new THREE.MeshBasicMaterial({
+    color: 0x8cf783,
+    transparent: true,
+    opacity: 0.22,
+    side: THREE.DoubleSide,
+    depthWrite: false
+  })
+);
+magnetRangeIndicator.rotation.x = -Math.PI / 2;
+magnetRangeIndicator.position.y = -0.18;
+magnetRangeIndicator.visible = false;
+ship.add(magnetRangeIndicator);
+
 scene.add(ship);
 
 const bonusGroup = new THREE.Group();
@@ -619,6 +641,15 @@ function hasEffect(effects, type) {
   return false;
 }
 
+function getEffect(effects, type) {
+  for (let i = 0; i < effects.length; i += 1) {
+    if (effects[i].type === type) {
+      return effects[i];
+    }
+  }
+  return null;
+}
+
 function updateHud() {
   const serverStatus = flightState.serverConnected
     ? "connected"
@@ -626,10 +657,15 @@ function updateHud() {
   orientationEuler.setFromQuaternion(ship.quaternion, "YXZ");
   const pitchDeg = THREE.MathUtils.radToDeg(orientationEuler.x);
   const rollDeg = THREE.MathUtils.radToDeg(orientationEuler.z);
+  const magnetEffect = getEffect(flightState.activeEffects, "magnet");
+  const pickupRadius =
+    Number(magnetEffect?.data?.pickupRadius) ||
+    (magnetEffect ? MAGNET_PICKUP_RADIUS : BONUS_PICKUP_RADIUS);
   hudPanel.textContent = [
     `Speed: ${serverVelocity.length().toFixed(1)}`,
     `Cargo: ${flightState.cargo}`,
     `Score: ${flightState.score}`,
+    `Pickup: ${pickupRadius.toFixed(1)}u${magnetEffect ? " magnet" : ""}`,
     `Pitch: ${pitchDeg.toFixed(1)} deg`,
     `Roll: ${rollDeg.toFixed(1)} deg`,
     `Comet: ${
@@ -1227,6 +1263,22 @@ function updateAnomalyVisual(nowMs) {
   }
 }
 
+function updateMagnetRangeIndicator(nowMs) {
+  const magnetEffect = getEffect(flightState.activeEffects, "magnet");
+  if (!magnetEffect) {
+    magnetRangeIndicator.visible = false;
+    return;
+  }
+
+  const pickupRadius =
+    Number(magnetEffect.data?.pickupRadius) || MAGNET_PICKUP_RADIUS;
+  const pulse = 0.7 + 0.3 * Math.sin(nowMs * 0.009);
+  const scale = pickupRadius / MAGNET_PICKUP_RADIUS;
+  magnetRangeIndicator.visible = true;
+  magnetRangeIndicator.scale.setScalar(scale);
+  magnetRangeIndicator.material.opacity = 0.14 + pulse * 0.14;
+}
+
 function syncPlayerStatsFromSnapshot(playersById, localPlayerId) {
   const seenIds = new Set();
   const ids = Object.keys(playersById);
@@ -1557,6 +1609,7 @@ function animate() {
   updateEffectPickupVisuals(nowMs, dt);
   updateHotspotVisuals(nowMs);
   updateAnomalyVisual(nowMs);
+  updateMagnetRangeIndicator(nowMs);
 
   updateStarLayers(camera.position);
   updateHomeMarker();
