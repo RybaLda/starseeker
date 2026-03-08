@@ -28,38 +28,56 @@ const MAX_SPEED = 38;
 const DEPOSIT_POINT = { x: 0, y: 1.2, z: 0 };
 const DEPOSIT_RADIUS = 4.2;
 const DEPOSIT_RADIUS_SQ = DEPOSIT_RADIUS * DEPOSIT_RADIUS;
-const BONUS_PICKUP_RADIUS = 1.5;
+const DEFAULT_PICKUP_RADIUS = 1.5;
+const BONUS_PICKUP_RADIUS = DEFAULT_PICKUP_RADIUS;
 const BONUS_PICKUP_RADIUS_SQ = BONUS_PICKUP_RADIUS * BONUS_PICKUP_RADIUS;
 const MAGNET_PICKUP_RADIUS = 5.25;
 const MAGNET_PICKUP_RADIUS_SQ = MAGNET_PICKUP_RADIUS * MAGNET_PICKUP_RADIUS;
 const HOTSPOT_COUNT = 3;
-const HOTSPOT_RADIUS = 18;
-const HOTSPOT_MIN_CENTER_DISTANCE = 24;
-const HOTSPOT_MAX_CENTER_DISTANCE = 84;
+const HOTSPOT_RADIUS = 24;
+const HOTSPOT_MIN_CENTER_DISTANCE = 42;
+const HOTSPOT_MAX_CENTER_DISTANCE = 180;
 const HOTSPOT_MIGRATION_INTERVAL_MS = 30000;
-const BONUS_WORLD_RADIUS = 118;
-const BONUS_MIN_Y = 0.9;
-const BONUS_MAX_Y = 3.2;
+const BONUS_WORLD_RADIUS = 260;
+const BONUS_MIN_Y = -84;
+const BONUS_MAX_Y = 86;
 const BONUS_DRIFT_MIN_SPEED = 0.38;
 const BONUS_DRIFT_MAX_SPEED = 1.24;
-const BONUS_SPAWN_INTERVAL_MS = 1800;
+const BONUS_SPAWN_INTERVAL_MS = 1600;
 const HOTSPOT_SPAWN_CHANCE = 0.72;
-const MAX_ACTIVE_BONUSES = 34;
+const MAX_ACTIVE_BONUSES = 64;
 const BONUS_VALUE = 1;
 const BONUS_INACTIVE_RETENTION_MS = 1300;
+const AMBIENT_BONUS_LIFETIME_MIN_MS = 85000;
+const AMBIENT_BONUS_LIFETIME_MAX_MS = 160000;
+const HOTSPOT_BONUS_LIFETIME_MIN_MS = 45000;
+const HOTSPOT_BONUS_LIFETIME_MAX_MS = 90000;
 const BONUS_NEAR_STATION_RADIUS = 18;
 const BONUS_NEAR_STATION_MIN_ACTIVE = 2;
 const BONUS_APPROACH_HALF_WIDTH = 1.6;
 const BONUS_APPROACH_MIN_Z = 4;
 const BONUS_APPROACH_MAX_Z = 16;
-const COMET_EVENT_INITIAL_DELAY_MS = 12000;
-const COMET_EVENT_INTERVAL_MS = 45000;
-const COMET_EVENT_ACTIVE_MS = 6500;
-const COMET_TRAIL_BONUS_COUNT = 18;
+const HOTSPOT_MIN_ACTIVE_BONUSES = 4;
+const HOTSPOT_MIGRATION_SEED_COUNT = 2;
+const HOTSPOT_STALE_BONUS_CLEANUP_MS = 12000;
+const COMET_EVENT_INITIAL_DELAY_MS = 18000;
+const COMET_EVENT_MIN_INTERVAL_MS = 60000;
+const COMET_EVENT_MAX_INTERVAL_MS = 300000;
+const COMET_EVENT_ACTIVE_MS = 8600;
+const COMET_TRAIL_BONUS_COUNT = 36;
 const COMET_TRAIL_POINT_INTERVAL_MS = 300;
-const COMET_TRAIL_STEP_UNITS = 2.8;
+const COMET_TRAIL_LAG_MS = 750;
 const COMET_BONUS_TTL_MS = 32000;
 const COMET_BONUS_VALUE = 1;
+const COMET_PATH_MIN_CENTER_DISTANCE = 32;
+const COMET_PATH_MAX_CENTER_DISTANCE = 118;
+const COMET_PATH_MIN_HALF_LENGTH = 54;
+const COMET_PATH_MAX_HALF_LENGTH = 110;
+const COMET_PATH_MIN_ARC_OFFSET = 34;
+const COMET_PATH_MAX_ARC_OFFSET = 96;
+const COMET_CURVE_CHANCE = 0.82;
+const COMET_WORLD_PADDING = 16;
+const BONUS_APPROACH_MAX_HEIGHT_OFFSET = 2.8;
 const EFFECT_TYPES = {
   TURBO: "turbo",
   SHIELD: "shield",
@@ -74,7 +92,12 @@ const EFFECT_DURATION_PING_MS = 7000;
 const EFFECT_DURATION_JAMMER_MS = 9000;
 const EFFECT_PICKUP_RADIUS = 1.9;
 const EFFECT_PICKUP_RADIUS_SQ = EFFECT_PICKUP_RADIUS * EFFECT_PICKUP_RADIUS;
-const EFFECT_PICKUP_RESPAWN_MS = 18000;
+const EFFECT_PICKUP_RESPAWN_MIN_MS = 14000;
+const EFFECT_PICKUP_RESPAWN_MAX_MS = 34000;
+const EFFECT_PICKUP_LIFETIME_MIN_MS = 18000;
+const EFFECT_PICKUP_LIFETIME_MAX_MS = 42000;
+const EFFECT_PICKUP_MIN_CENTER_DISTANCE = 20;
+const EFFECT_PICKUP_MAX_CENTER_DISTANCE = BONUS_WORLD_RADIUS * 0.82;
 const TURBO_ACCEL_MULTIPLIER = 1.5;
 const TURBO_BOOST_IMPULSE_MULTIPLIER = 1.35;
 const TURBO_MAX_SPEED_MULTIPLIER = 1.25;
@@ -82,12 +105,12 @@ const MAGNET_PICKUP_RADIUS_MULTIPLIER =
   MAGNET_PICKUP_RADIUS / BONUS_PICKUP_RADIUS;
 const SHIELD_CHARGES = 2;
 const PING_TARGET_COUNT = 6;
-const EFFECT_PICKUP_LAYOUT = [
-  { id: "ep_turbo", type: EFFECT_TYPES.TURBO, pos: { x: -3.6, y: 1.2, z: 12.2 } },
-  { id: "ep_shield", type: EFFECT_TYPES.SHIELD, pos: { x: -1.8, y: 1.2, z: 12.2 } },
-  { id: "ep_magnet", type: EFFECT_TYPES.MAGNET, pos: { x: 0, y: 1.2, z: 12.0 } },
-  { id: "ep_ping", type: EFFECT_TYPES.PING, pos: { x: 1.8, y: 1.2, z: 12.2 } },
-  { id: "ep_jammer", type: EFFECT_TYPES.JAMMER, pos: { x: 3.6, y: 1.2, z: 12.2 } }
+const EFFECT_PICKUP_DEFS = [
+  { id: "ep_turbo", type: EFFECT_TYPES.TURBO },
+  { id: "ep_shield", type: EFFECT_TYPES.SHIELD },
+  { id: "ep_magnet", type: EFFECT_TYPES.MAGNET },
+  { id: "ep_ping", type: EFFECT_TYPES.PING },
+  { id: "ep_jammer", type: EFFECT_TYPES.JAMMER }
 ];
 const ANOMALY_EVENT_INITIAL_DELAY_MS = 20000;
 const ANOMALY_EVENT_INTERVAL_MS = 95000;
@@ -99,6 +122,10 @@ const ANOMALY_EFFECT_DURATION_MS = 9000;
 const ANOMALY_ACCEL_MULTIPLIER = 2.1;
 const ANOMALY_BOOST_IMPULSE_MULTIPLIER = 1.7;
 const ANOMALY_MAX_SPEED_MULTIPLIER = 1.5;
+const PROFILE_NAME_MIN_LENGTH = 2;
+const PROFILE_NAME_MAX_LENGTH = 16;
+const DEFAULT_SHIP_ID = "scout";
+const ALLOWED_SHIP_IDS = ["scout", "hauler", "interceptor", "prospector"];
 const BONUS_SEED_NEAR_STATION = [
   { x: 0, y: 1.3, z: 9.4 },
   { x: -4.8, y: 1.5, z: 7.3 },
@@ -123,6 +150,9 @@ const INITIAL_PLAYER_STATE = {
   },
   cargo: 0,
   score: 0,
+  name: "",
+  shipId: DEFAULT_SHIP_ID,
+  profileLocked: false,
   effects: {},
   partyCode: null,
   partyLeaderId: null,
@@ -146,9 +176,12 @@ const cometState = {
   active: false,
   startedAt: 0,
   endsAt: 0,
+  trailEndsAt: 0,
   nextAt: lastTickAt + COMET_EVENT_INITIAL_DELAY_MS,
-  trailOrigin: { x: 0, y: 1.2, z: 0 },
-  trailDir: { x: 0, y: 0, z: -1 },
+  pathType: "line",
+  start: { x: 0, y: 1.2, z: 0 },
+  control: { x: 0, y: 1.2, z: -18 },
+  end: { x: 0, y: 1.2, z: -36 },
   trailSpawnIndex: 0,
   lastTrailSpawnAt: 0
 };
@@ -172,14 +205,16 @@ function clonePlayerState() {
 
 function createInitialEffectPickups() {
   const pickups = {};
-  for (let i = 0; i < EFFECT_PICKUP_LAYOUT.length; i += 1) {
-    const layout = EFFECT_PICKUP_LAYOUT[i];
-    pickups[layout.id] = {
-      id: layout.id,
-      type: layout.type,
-      pos: { x: layout.pos.x, y: layout.pos.y, z: layout.pos.z },
+  const nowMs = Date.now();
+  for (let i = 0; i < EFFECT_PICKUP_DEFS.length; i += 1) {
+    const definition = EFFECT_PICKUP_DEFS[i];
+    pickups[definition.id] = {
+      id: definition.id,
+      type: definition.type,
+      pos: randomEffectPickupPosition(),
       active: true,
-      respawnAt: 0
+      respawnAt: 0,
+      expiresAt: nowMs + nextEffectPickupLifetimeMs()
     };
   }
   return pickups;
@@ -197,49 +232,298 @@ function cloneVec3(source) {
   };
 }
 
+function addVec3(a, b) {
+  return {
+    x: a.x + b.x,
+    y: a.y + b.y,
+    z: a.z + b.z
+  };
+}
+
+function subtractVec3(a, b) {
+  return {
+    x: a.x - b.x,
+    y: a.y - b.y,
+    z: a.z - b.z
+  };
+}
+
+function scaleVec3(vec, scalar) {
+  return {
+    x: vec.x * scalar,
+    y: vec.y * scalar,
+    z: vec.z * scalar
+  };
+}
+
+function dotVec3(a, b) {
+  return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+function lengthVec3(vec) {
+  return Math.hypot(vec.x, vec.y, vec.z);
+}
+
+function normalizeVec3(vec, fallback = { x: 0, y: 0, z: 1 }) {
+  const length = lengthVec3(vec);
+  if (length <= 1e-9) {
+    return { x: fallback.x, y: fallback.y, z: fallback.z };
+  }
+
+  return scaleVec3(vec, 1 / length);
+}
+
+function midpointVec3(a, b) {
+  return scaleVec3(addVec3(a, b), 0.5);
+}
+
+function randomUnitVector3() {
+  while (true) {
+    const candidate = {
+      x: randomInRange(-1, 1),
+      y: randomInRange(-1, 1),
+      z: randomInRange(-1, 1)
+    };
+    const length = lengthVec3(candidate);
+    if (length <= 1e-6) {
+      continue;
+    }
+
+    return scaleVec3(candidate, 1 / length);
+  }
+}
+
+function randomOrthogonalVector3(reference) {
+  let candidate = randomUnitVector3();
+  let projected = subtractVec3(
+    candidate,
+    scaleVec3(reference, dotVec3(candidate, reference))
+  );
+  if (lengthVec3(projected) <= 1e-6) {
+    projected = Math.abs(reference.y) < 0.9
+      ? { x: -reference.z, y: 0, z: reference.x }
+      : { x: 1, y: 0, z: 0 };
+  }
+  return normalizeVec3(projected);
+}
+
+function clampPointToWorld(point, padding = 0) {
+  const minY = BONUS_MIN_Y + padding;
+  const maxY = BONUS_MAX_Y - padding;
+  point.y = clamp(point.y, minY, maxY);
+
+  const dx = point.x - DEPOSIT_POINT.x;
+  const dy = point.y - DEPOSIT_POINT.y;
+  const dz = point.z - DEPOSIT_POINT.z;
+  const distance = Math.hypot(dx, dy, dz);
+  const limit = Math.max(1, BONUS_WORLD_RADIUS - padding);
+  if (distance <= limit || distance <= 1e-6) {
+    return point;
+  }
+
+  const scale = limit / distance;
+  point.x = DEPOSIT_POINT.x + dx * scale;
+  point.y = clamp(DEPOSIT_POINT.y + dy * scale, minY, maxY);
+  point.z = DEPOSIT_POINT.z + dz * scale;
+  return point;
+}
+
 function clamp(value, min, max) {
   return Math.max(min, Math.min(max, value));
 }
 
+function defaultPlayerName(playerId) {
+  return `Pilot ${String(playerId || "").toUpperCase()}`;
+}
+
+function sanitizePlayerName(rawName, fallbackName) {
+  const normalized = String(rawName || "")
+    .normalize("NFKC")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  let filtered = "";
+  const chars = Array.from(normalized);
+  for (let i = 0; i < chars.length; i += 1) {
+    const char = chars[i];
+    if (/[\p{L}\p{N} _-]/u.test(char)) {
+      filtered += char;
+    }
+  }
+
+  filtered = filtered.replace(/\s+/g, " ").trim();
+  if (Array.from(filtered).length < PROFILE_NAME_MIN_LENGTH) {
+    return fallbackName;
+  }
+
+  return Array.from(filtered).slice(0, PROFILE_NAME_MAX_LENGTH).join("");
+}
+
+function sanitizeShipId(rawShipId) {
+  const candidate = String(rawShipId || "").trim().toLowerCase();
+  if (ALLOWED_SHIP_IDS.includes(candidate)) {
+    return candidate;
+  }
+  return DEFAULT_SHIP_ID;
+}
+
+function applyProfileUpdate(player, profile) {
+  if (!player || !profile || typeof profile !== "object") {
+    return;
+  }
+
+  const fallbackName = player.name || defaultPlayerName(player.id);
+  player.name = sanitizePlayerName(profile.name, fallbackName);
+  player.shipId = sanitizeShipId(profile.shipId || player.shipId);
+}
+
 function randomPointAroundCenter(minDistance, maxDistance) {
-  const angle = randomInRange(0, Math.PI * 2);
-  const radius = randomInRange(minDistance, maxDistance);
-  return {
-    x: Math.cos(angle) * radius,
-    y: randomInRange(BONUS_MIN_Y, BONUS_MAX_Y),
-    z: Math.sin(angle) * radius
-  };
+  return clampPointToWorld(
+    addVec3(
+      DEPOSIT_POINT,
+      scaleVec3(randomUnitVector3(), randomInRange(minDistance, maxDistance))
+    )
+  );
 }
 
 function randomPointInHotspot(hotspot) {
-  const angle = randomInRange(0, Math.PI * 2);
-  const radius = Math.sqrt(Math.random()) * hotspot.radius;
-  return {
-    x: hotspot.pos.x + Math.cos(angle) * radius,
-    y: randomInRange(BONUS_MIN_Y, BONUS_MAX_Y),
-    z: hotspot.pos.z + Math.sin(angle) * radius
-  };
+  return clampPointToWorld(
+    addVec3(
+      hotspot.pos,
+      scaleVec3(randomUnitVector3(), Math.cbrt(Math.random()) * hotspot.radius)
+    )
+  );
 }
 
 function randomDriftVector() {
-  const angle = randomInRange(0, Math.PI * 2);
   const speed = randomInRange(BONUS_DRIFT_MIN_SPEED, BONUS_DRIFT_MAX_SPEED);
-  const vertical = randomInRange(-0.06, 0.06);
-  return {
-    x: Math.cos(angle) * speed,
-    y: vertical,
-    z: Math.sin(angle) * speed
-  };
+  return scaleVec3(randomUnitVector3(), speed);
 }
 
 function randomAnomalyPosition() {
-  const angle = randomInRange(-0.09, 0.09);
-  const radius = randomInRange(18, 28);
+  return randomPointAroundCenter(22, BONUS_WORLD_RADIUS * 0.42);
+}
+
+function evaluateQuadraticBezier(start, control, end, t) {
+  const u = 1 - t;
   return {
-    x: Math.sin(angle) * radius,
-    y: randomInRange(1.05, 1.7),
-    z: -Math.cos(angle) * radius
+    x: u * u * start.x + 2 * u * t * control.x + t * t * end.x,
+    y: u * u * start.y + 2 * u * t * control.y + t * t * end.y,
+    z: u * u * start.z + 2 * u * t * control.z + t * t * end.z
   };
+}
+
+function evaluateQuadraticBezierTangent(start, control, end, t) {
+  return normalizeVec3({
+    x: 2 * (1 - t) * (control.x - start.x) + 2 * t * (end.x - control.x),
+    y: 2 * (1 - t) * (control.y - start.y) + 2 * t * (end.y - control.y),
+    z: 2 * (1 - t) * (control.z - start.z) + 2 * t * (end.z - control.z)
+  });
+}
+
+function nextCometDelayMs() {
+  return Math.round(
+    randomInRange(COMET_EVENT_MIN_INTERVAL_MS, COMET_EVENT_MAX_INTERVAL_MS)
+  );
+}
+
+function randomPointNearStationVolume() {
+  return clampPointToWorld(
+    {
+      x: randomInRange(-8.2, 8.2),
+      y: DEPOSIT_POINT.y + randomInRange(-7.2, 8.8),
+      z: randomInRange(7.4, 18.8)
+    },
+    4
+  );
+}
+
+function randomApproachBonusPoint() {
+  return clampPointToWorld(
+    {
+      x: randomInRange(-BONUS_APPROACH_HALF_WIDTH, BONUS_APPROACH_HALF_WIDTH),
+      y:
+        DEPOSIT_POINT.y +
+        randomInRange(
+          -BONUS_APPROACH_MAX_HEIGHT_OFFSET,
+          BONUS_APPROACH_MAX_HEIGHT_OFFSET
+        ),
+      z: randomInRange(BONUS_APPROACH_MIN_Z, BONUS_APPROACH_MAX_Z)
+    },
+    2
+  );
+}
+
+function nextEffectPickupRespawnMs() {
+  return Math.round(
+    randomInRange(EFFECT_PICKUP_RESPAWN_MIN_MS, EFFECT_PICKUP_RESPAWN_MAX_MS)
+  );
+}
+
+function nextEffectPickupLifetimeMs() {
+  return Math.round(
+    randomInRange(EFFECT_PICKUP_LIFETIME_MIN_MS, EFFECT_PICKUP_LIFETIME_MAX_MS)
+  );
+}
+
+function nextAmbientBonusLifetimeMs() {
+  return Math.round(
+    randomInRange(AMBIENT_BONUS_LIFETIME_MIN_MS, AMBIENT_BONUS_LIFETIME_MAX_MS)
+  );
+}
+
+function nextHotspotBonusLifetimeMs() {
+  return Math.round(
+    randomInRange(HOTSPOT_BONUS_LIFETIME_MIN_MS, HOTSPOT_BONUS_LIFETIME_MAX_MS)
+  );
+}
+
+function randomEffectPickupPosition() {
+  return randomPointAroundCenter(
+    EFFECT_PICKUP_MIN_CENTER_DISTANCE,
+    EFFECT_PICKUP_MAX_CENTER_DISTANCE
+  );
+}
+
+function distanceSqToPoint(a, b) {
+  const dx = a.x - b.x;
+  const dy = a.y - b.y;
+  const dz = a.z - b.z;
+  return dx * dx + dy * dy + dz * dz;
+}
+
+function respawnEffectPickup(pickup, nowMs) {
+  pickup.pos = randomEffectPickupPosition();
+  pickup.active = true;
+  pickup.respawnAt = 0;
+  pickup.expiresAt = nowMs + nextEffectPickupLifetimeMs();
+}
+
+function scheduleEffectPickupRespawn(pickup, nowMs) {
+  pickup.active = false;
+  pickup.respawnAt = nowMs + nextEffectPickupRespawnMs();
+  pickup.expiresAt = 0;
+}
+
+function evaluateCometPoint(progress) {
+  return clampPointToWorld(
+    evaluateQuadraticBezier(
+      cometState.start,
+      cometState.control,
+      cometState.end,
+      clamp(progress, 0, 1)
+    ),
+    COMET_WORLD_PADDING * 0.5
+  );
+}
+
+function evaluateCometDirection(progress) {
+  return evaluateQuadraticBezierTangent(
+    cometState.start,
+    cometState.control,
+    cometState.end,
+    clamp(progress, 0, 1)
+  );
 }
 
 function effectDurationMsForType(type) {
@@ -608,11 +892,7 @@ function createHotspot(id) {
   );
   return {
     id,
-    pos: {
-      x: center.x,
-      y: DEPOSIT_POINT.y,
-      z: center.z
-    },
+    pos: center,
     radius: HOTSPOT_RADIUS
   };
 }
@@ -665,6 +945,30 @@ function getActiveBonusCount() {
   return activeCount;
 }
 
+function getActiveBonusCountInHotspot(hotspot) {
+  if (!hotspot) {
+    return 0;
+  }
+
+  const hotspotRadiusSq = hotspot.radius * hotspot.radius;
+  const bonusIds = Object.keys(bonuses);
+  let activeCount = 0;
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const bonus = bonuses[bonusIds[i]];
+    if (!bonus.active || bonus.source !== "hotspot") {
+      continue;
+    }
+
+    if (distanceSqToPoint(bonus.pos, hotspot.pos) > hotspotRadiusSq) {
+      continue;
+    }
+
+    activeCount += 1;
+  }
+
+  return activeCount;
+}
+
 function getActiveBonusCountNearStation(radius) {
   const radiusSq = radius * radius;
   const bonusIds = Object.keys(bonuses);
@@ -676,8 +980,9 @@ function getActiveBonusCountNearStation(radius) {
     }
 
     const dx = bonus.pos.x - DEPOSIT_POINT.x;
+    const dy = bonus.pos.y - DEPOSIT_POINT.y;
     const dz = bonus.pos.z - DEPOSIT_POINT.z;
-    const distanceSq = dx * dx + dz * dz;
+    const distanceSq = dx * dx + dy * dy + dz * dz;
     if (distanceSq <= radiusSq) {
       activeNearStation += 1;
     }
@@ -688,22 +993,21 @@ function getActiveBonusCountNearStation(radius) {
 
 function spawnAmbientBonus(nowMs) {
   const point = randomPointAroundCenter(8, BONUS_WORLD_RADIUS * 0.88);
-  createBonusRecord(point, "ambient", null, nowMs);
+  createBonusRecord(point, "ambient", null, nowMs, {
+    expiresAt: nowMs + nextAmbientBonusLifetimeMs()
+  });
 }
 
 function spawnNearStationBonus(nowMs) {
-  const angle = randomInRange(-0.05, 0.05);
-  const radius = randomInRange(8.4, 13.2);
-  createBonusRecord(
-    {
-      x: Math.sin(angle) * radius,
-      y: randomInRange(1.12, 1.36),
-      z: Math.cos(angle) * radius
-    },
-    "ambient",
-    null,
-    nowMs
-  );
+  createBonusRecord(randomPointNearStationVolume(), "ambient", null, nowMs, {
+    expiresAt: nowMs + nextAmbientBonusLifetimeMs()
+  });
+}
+
+function spawnApproachBonus(nowMs) {
+  createBonusRecord(randomApproachBonusPoint(), "ambient", null, nowMs, {
+    expiresAt: nowMs + nextAmbientBonusLifetimeMs()
+  });
 }
 
 function hasApproachCorridorBonus() {
@@ -725,7 +1029,9 @@ function hasApproachCorridorBonus() {
       continue;
     }
 
-    if (Math.abs(bonus.pos.y - DEPOSIT_POINT.y) > BONUS_PICKUP_RADIUS * 0.9) {
+    if (
+      Math.abs(bonus.pos.y - DEPOSIT_POINT.y) > BONUS_APPROACH_MAX_HEIGHT_OFFSET
+    ) {
       continue;
     }
 
@@ -737,28 +1043,97 @@ function hasApproachCorridorBonus() {
 
 function spawnHotspotBonus(hotspot, nowMs) {
   const point = randomPointInHotspot(hotspot);
-  createBonusRecord(point, "hotspot", hotspot.id, nowMs);
+  createBonusRecord(point, "hotspot", hotspot.id, nowMs, {
+    expiresAt: nowMs + nextHotspotBonusLifetimeMs()
+  });
+}
+
+function ensureHotspotBonusFloor(nowMs) {
+  const hotspotIds = Object.keys(hotspots);
+  for (let i = 0; i < hotspotIds.length; i += 1) {
+    if (getActiveBonusCount() >= MAX_ACTIVE_BONUSES) {
+      return;
+    }
+
+    const hotspot = hotspots[hotspotIds[i]];
+    let hotspotActive = getActiveBonusCountInHotspot(hotspot);
+    while (
+      getActiveBonusCount() < MAX_ACTIVE_BONUSES &&
+      hotspotActive < HOTSPOT_MIN_ACTIVE_BONUSES
+    ) {
+      spawnHotspotBonus(hotspot, nowMs);
+      hotspotActive += 1;
+    }
+  }
+}
+
+function expireStaleHotspotBonuses(nowMs) {
+  const bonusIds = Object.keys(bonuses);
+  for (let i = 0; i < bonusIds.length; i += 1) {
+    const bonus = bonuses[bonusIds[i]];
+    if (!bonus.active || bonus.source !== "hotspot") {
+      continue;
+    }
+
+    const hotspot = hotspots[bonus.hotspotId];
+    if (!hotspot) {
+      bonus.expiresAt =
+        bonus.expiresAt == null
+          ? nowMs + HOTSPOT_STALE_BONUS_CLEANUP_MS
+          : Math.min(bonus.expiresAt, nowMs + HOTSPOT_STALE_BONUS_CLEANUP_MS);
+      continue;
+    }
+
+    if (distanceSqToPoint(bonus.pos, hotspot.pos) <= hotspot.radius * hotspot.radius) {
+      continue;
+    }
+
+    bonus.expiresAt =
+      bonus.expiresAt == null
+        ? nowMs + HOTSPOT_STALE_BONUS_CLEANUP_MS
+        : Math.min(bonus.expiresAt, nowMs + HOTSPOT_STALE_BONUS_CLEANUP_MS);
+  }
 }
 
 function createCometTrajectory() {
-  const origin = {
-    x: randomInRange(-0.8, 0.8),
-    y: randomInRange(1.05, 1.65),
-    z: randomInRange(22, 30)
-  };
-  const rawDir = {
-    x: randomInRange(-0.02, 0.02),
-    y: randomInRange(-0.03, 0.03),
-    z: -1
-  };
-  const length = Math.hypot(rawDir.x, rawDir.y, rawDir.z) || 1;
+  const pathType = Math.random() < COMET_CURVE_CHANCE ? "arc" : "line";
+  const center = randomPointAroundCenter(
+    COMET_PATH_MIN_CENTER_DISTANCE,
+    COMET_PATH_MAX_CENTER_DISTANCE
+  );
+  const chordDirection = randomUnitVector3();
+  const halfLength = randomInRange(
+    COMET_PATH_MIN_HALF_LENGTH,
+    COMET_PATH_MAX_HALF_LENGTH
+  );
+  const start = clampPointToWorld(
+    addVec3(center, scaleVec3(chordDirection, -halfLength)),
+    COMET_WORLD_PADDING
+  );
+  const end = clampPointToWorld(
+    addVec3(center, scaleVec3(chordDirection, halfLength)),
+    COMET_WORLD_PADDING
+  );
+  const midpoint = midpointVec3(start, end);
+  const arcDirection = randomOrthogonalVector3(chordDirection);
+  const arcBaseOffset =
+    halfLength * randomInRange(0.55, 1.05);
+  const arcOffset =
+    pathType === "arc"
+      ? clamp(
+          arcBaseOffset,
+          COMET_PATH_MIN_ARC_OFFSET,
+          COMET_PATH_MAX_ARC_OFFSET
+        )
+      : 0;
   return {
-    origin,
-    dir: {
-      x: rawDir.x / length,
-      y: rawDir.y / length,
-      z: rawDir.z / length
-    }
+    pathType,
+    start,
+    control: clampPointToWorld(
+      addVec3(midpoint, scaleVec3(arcDirection, arcOffset)),
+      COMET_WORLD_PADDING
+    ),
+    end
   };
 }
 
@@ -767,25 +1142,25 @@ function startCometEvent(nowMs) {
   cometState.active = true;
   cometState.startedAt = nowMs;
   cometState.endsAt = nowMs + COMET_EVENT_ACTIVE_MS;
-  cometState.nextAt = nowMs + COMET_EVENT_INTERVAL_MS;
-  cometState.trailOrigin = trajectory.origin;
-  cometState.trailDir = trajectory.dir;
+  cometState.trailEndsAt = cometState.endsAt + COMET_TRAIL_LAG_MS;
+  cometState.nextAt = cometState.trailEndsAt + nextCometDelayMs();
+  cometState.pathType = trajectory.pathType;
+  cometState.start = trajectory.start;
+  cometState.control = trajectory.control;
+  cometState.end = trajectory.end;
   cometState.trailSpawnIndex = 0;
-  cometState.lastTrailSpawnAt = nowMs - COMET_TRAIL_POINT_INTERVAL_MS;
-  console.log("[server] comet event started");
+  cometState.lastTrailSpawnAt =
+    nowMs + COMET_TRAIL_LAG_MS - COMET_TRAIL_POINT_INTERVAL_MS;
+  console.log(`[server] comet event started (${cometState.pathType})`);
 }
 
-function spawnCometTrailBonus(nowMs, index) {
-  const distance = index * COMET_TRAIL_STEP_UNITS;
-  const position = {
-    x: cometState.trailOrigin.x + cometState.trailDir.x * distance,
-    y: clamp(
-      cometState.trailOrigin.y + cometState.trailDir.y * distance,
-      BONUS_MIN_Y,
-      BONUS_MAX_Y
-    ),
-    z: cometState.trailOrigin.z + cometState.trailDir.z * distance
-  };
+function spawnCometTrailBonus(nowMs) {
+  const progress = clamp(
+    (nowMs - cometState.startedAt - COMET_TRAIL_LAG_MS) / COMET_EVENT_ACTIVE_MS,
+    0,
+    1
+  );
+  const position = evaluateCometPoint(progress);
   createBonusRecord(position, "comet", null, nowMs, {
     value: COMET_BONUS_VALUE,
     drift: { x: 0, y: 0, z: 0 },
@@ -798,23 +1173,22 @@ function updateCometEvent(nowMs) {
     startCometEvent(nowMs);
   }
 
-  if (!cometState.active) {
+  if (!cometState.active && cometState.trailSpawnIndex >= COMET_TRAIL_BONUS_COUNT) {
     return;
   }
 
   while (
     cometState.trailSpawnIndex < COMET_TRAIL_BONUS_COUNT &&
-    nowMs >= cometState.lastTrailSpawnAt + COMET_TRAIL_POINT_INTERVAL_MS
+    nowMs >= cometState.lastTrailSpawnAt + COMET_TRAIL_POINT_INTERVAL_MS &&
+    cometState.lastTrailSpawnAt + COMET_TRAIL_POINT_INTERVAL_MS <=
+      cometState.trailEndsAt
   ) {
     cometState.lastTrailSpawnAt += COMET_TRAIL_POINT_INTERVAL_MS;
-    spawnCometTrailBonus(
-      cometState.lastTrailSpawnAt,
-      cometState.trailSpawnIndex
-    );
+    spawnCometTrailBonus(cometState.lastTrailSpawnAt);
     cometState.trailSpawnIndex += 1;
   }
 
-  if (nowMs >= cometState.endsAt) {
+  if (cometState.active && nowMs >= cometState.endsAt) {
     cometState.active = false;
   }
 }
@@ -849,11 +1223,15 @@ function updateEffectPickups(nowMs) {
   for (let i = 0; i < pickupIds.length; i += 1) {
     const id = pickupIds[i];
     const pickup = effectPickups[id];
+    if (pickup.active && pickup.expiresAt > 0 && nowMs >= pickup.expiresAt) {
+      scheduleEffectPickupRespawn(pickup, nowMs);
+      continue;
+    }
+
     if (pickup.active || nowMs < pickup.respawnAt) {
       continue;
     }
-    pickup.active = true;
-    pickup.respawnAt = 0;
+    respawnEffectPickup(pickup, nowMs);
   }
 }
 
@@ -903,8 +1281,7 @@ function consumeEffectPickup(player, pickup, nowMs) {
     return;
   }
 
-  pickup.active = false;
-  pickup.respawnAt = nowMs + EFFECT_PICKUP_RESPAWN_MS;
+  scheduleEffectPickupRespawn(pickup, nowMs);
 
   if (pickup.type === EFFECT_TYPES.TURBO) {
     addOrRefreshEffect(player, EFFECT_TYPES.TURBO, nowMs, "pickup", {
@@ -947,7 +1324,9 @@ function applyEffectPickups(player, nowMs) {
 function seedBonuses(nowMs) {
   for (let i = 0; i < BONUS_SEED_NEAR_STATION.length; i += 1) {
     const seed = BONUS_SEED_NEAR_STATION[i];
-    createBonusRecord(seed, "ambient", null, nowMs);
+    createBonusRecord(seed, "ambient", null, nowMs, {
+      expiresAt: nowMs + nextAmbientBonusLifetimeMs()
+    });
   }
 
   const hotspotIds = Object.keys(hotspots);
@@ -959,6 +1338,10 @@ function seedBonuses(nowMs) {
 
 function migrateHotspots(nowMs) {
   resetHotspots();
+  expireStaleHotspotBonuses(nowMs);
+  for (let i = 0; i < HOTSPOT_MIGRATION_SEED_COUNT; i += 1) {
+    ensureHotspotBonusFloor(nowMs);
+  }
   nextHotspotMigrationAt = nowMs + HOTSPOT_MIGRATION_INTERVAL_MS;
 }
 
@@ -988,8 +1371,10 @@ function maybeSpawnBonuses(nowMs) {
       getActiveBonusCount() < MAX_ACTIVE_BONUSES &&
       !hasApproachCorridorBonus()
     ) {
-      spawnNearStationBonus(nextBonusSpawnAt);
+      spawnApproachBonus(nextBonusSpawnAt);
     }
+
+    ensureHotspotBonusFloor(nextBonusSpawnAt);
 
     const hotspotIds = Object.keys(hotspots);
     for (let i = 0; i < hotspotIds.length; i += 1) {
@@ -997,11 +1382,18 @@ function maybeSpawnBonuses(nowMs) {
         break;
       }
 
+      const hotspot = hotspots[hotspotIds[i]];
+      const hotspotActive = getActiveBonusCountInHotspot(hotspot);
+      if (hotspotActive < HOTSPOT_MIN_ACTIVE_BONUSES) {
+        spawnHotspotBonus(hotspot, nextBonusSpawnAt);
+        continue;
+      }
+
       if (Math.random() > HOTSPOT_SPAWN_CHANCE) {
         continue;
       }
 
-      spawnHotspotBonus(hotspots[hotspotIds[i]], nextBonusSpawnAt);
+      spawnHotspotBonus(hotspot, nextBonusSpawnAt);
     }
 
     nextBonusSpawnAt += BONUS_SPAWN_INTERVAL_MS;
@@ -1022,23 +1414,33 @@ function updateBonusDrift(dt) {
     bonus.pos.z += bonus.drift.z * dt;
     bonus.pos.y = clamp(bonus.pos.y, BONUS_MIN_Y, BONUS_MAX_Y);
 
-    const radiusSq = bonus.pos.x * bonus.pos.x + bonus.pos.z * bonus.pos.z;
+    const dx = bonus.pos.x - DEPOSIT_POINT.x;
+    const dy = bonus.pos.y - DEPOSIT_POINT.y;
+    const dz = bonus.pos.z - DEPOSIT_POINT.z;
+    const radiusSq = dx * dx + dy * dy + dz * dz;
     const maxRadiusSq = BONUS_WORLD_RADIUS * BONUS_WORLD_RADIUS;
     if (radiusSq <= maxRadiusSq) {
       continue;
     }
 
     const radius = Math.sqrt(radiusSq) || 1;
-    const nx = bonus.pos.x / radius;
-    const nz = bonus.pos.z / radius;
-    const dot = bonus.drift.x * nx + bonus.drift.z * nz;
+    const nx = dx / radius;
+    const ny = dy / radius;
+    const nz = dz / radius;
+    const dot = bonus.drift.x * nx + bonus.drift.y * ny + bonus.drift.z * nz;
     if (dot > 0) {
       bonus.drift.x -= 2 * dot * nx;
+      bonus.drift.y -= 2 * dot * ny;
       bonus.drift.z -= 2 * dot * nz;
     }
 
-    bonus.pos.x = nx * BONUS_WORLD_RADIUS * 0.985;
-    bonus.pos.z = nz * BONUS_WORLD_RADIUS * 0.985;
+    bonus.pos.x = DEPOSIT_POINT.x + nx * BONUS_WORLD_RADIUS * 0.985;
+    bonus.pos.y = clamp(
+      DEPOSIT_POINT.y + ny * BONUS_WORLD_RADIUS * 0.985,
+      BONUS_MIN_Y,
+      BONUS_MAX_Y
+    );
+    bonus.pos.z = DEPOSIT_POINT.z + nz * BONUS_WORLD_RADIUS * 0.985;
   }
 }
 
@@ -1341,6 +1743,9 @@ function buildSnapshot(nowMs) {
       quat: player.quat,
       cargo: player.cargo,
       score: player.score,
+      name: player.name || defaultPlayerName(player.id),
+      shipId: sanitizeShipId(player.shipId),
+      partyLeaderId: player.partyLeaderId || null,
       effects: serializePlayerEffects(player, nowMs)
     };
   }
@@ -1397,7 +1802,8 @@ function buildEffectPickupsSnapshot(nowMs) {
       type: pickup.type,
       pos: pickup.pos,
       active: pickup.active,
-      respawnMs: pickup.active ? 0 : Math.max(0, pickup.respawnAt - nowMs)
+      respawnMs: pickup.active ? 0 : Math.max(0, pickup.respawnAt - nowMs),
+      ttlMs: pickup.active ? Math.max(0, pickup.expiresAt - nowMs) : 0
     };
   }
 
@@ -1405,10 +1811,18 @@ function buildEffectPickupsSnapshot(nowMs) {
 }
 
 function buildCometSnapshot(nowMs) {
+  const progress = cometState.active
+    ? clamp((nowMs - cometState.startedAt) / COMET_EVENT_ACTIVE_MS, 0, 1)
+    : 0;
+  const headPos = cometState.active ? evaluateCometPoint(progress) : null;
+  const dir = cometState.active ? evaluateCometDirection(progress) : null;
   return {
     active: cometState.active,
     remainingMs: cometState.active ? Math.max(0, cometState.endsAt - nowMs) : 0,
-    nextAt: cometState.nextAt
+    nextAt: cometState.nextAt,
+    pathType: cometState.pathType,
+    headPos,
+    dir
   };
 }
 
@@ -1488,6 +1902,8 @@ wss.on("connection", (socket, request) => {
   const player = clonePlayerState();
   player.id = playerId;
   player.socket = socket;
+  player.name = defaultPlayerName(playerId);
+  player.shipId = DEFAULT_SHIP_ID;
   players[playerId] = player;
 
   console.log(`[server] client ${playerId} connected from ${clientAddress}`);
@@ -1495,7 +1911,11 @@ wss.on("connection", (socket, request) => {
   socket.send(
     JSON.stringify({
       type: "welcome",
-      playerId
+      playerId,
+      profile: {
+        name: player.name,
+        shipId: player.shipId
+      }
     })
   );
 
@@ -1513,6 +1933,14 @@ wss.on("connection", (socket, request) => {
 
     if (message.type === "input") {
       players[playerId].keys = parseInputKeys(message.keys);
+      return;
+    }
+
+    if (message.type === "set_profile") {
+      if (!players[playerId].profileLocked) {
+        applyProfileUpdate(players[playerId], message.profile);
+        players[playerId].profileLocked = true;
+      }
       return;
     }
 

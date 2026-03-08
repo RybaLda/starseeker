@@ -1,5 +1,47 @@
 import * as THREE from "three";
 
+const PROFILE_STORAGE_KEY = "starseeker.profile.v1";
+const LOCAL_WS_PORT = 8081;
+const DEFAULT_WS_PATH = "/ws";
+const DEFAULT_PICKUP_RADIUS = 1.5;
+const MAGNET_PICKUP_RADIUS = 5.25;
+const DEFAULT_SHIP_ID = "scout";
+const SHIP_OPTIONS = [
+  { id: "scout", label: "Scout" },
+  { id: "hauler", label: "Hauler" },
+  { id: "interceptor", label: "Interceptor" },
+  { id: "prospector", label: "Prospector" }
+];
+const SHIP_OPTION_MAP = Object.fromEntries(
+  SHIP_OPTIONS.map((option) => [option.id, option])
+);
+const NAMEPLATE_THEMES = {
+  self: {
+    fill: "rgba(15, 48, 70, 0.88)",
+    stroke: "#83dfff",
+    text: "#f2fbff",
+    accentFill: "#83dfff",
+    accentText: "#082033",
+    accentLabel: "YOU"
+  },
+  party: {
+    fill: "rgba(17, 56, 37, 0.86)",
+    stroke: "#98f0bf",
+    text: "#f2fff6",
+    accentFill: "#98f0bf",
+    accentText: "#0f2a1b",
+    accentLabel: "PARTY"
+  },
+  other: {
+    fill: "rgba(17, 24, 34, 0.8)",
+    stroke: "#93a8bd",
+    text: "#eef3ff",
+    accentFill: "#93a8bd",
+    accentText: "#16202d",
+    accentLabel: ""
+  }
+};
+
 const appRoot = document.createElement("div");
 appRoot.style.position = "fixed";
 appRoot.style.inset = "0";
@@ -12,15 +54,18 @@ hudPanel.id = "hud-panel";
 hudPanel.style.position = "fixed";
 hudPanel.style.top = "12px";
 hudPanel.style.left = "12px";
-hudPanel.style.padding = "8px 12px";
+hudPanel.style.display = "none";
+hudPanel.style.padding = "7px 10px";
 hudPanel.style.fontFamily = "monospace";
-hudPanel.style.fontSize = "12px";
-hudPanel.style.lineHeight = "1.45";
+hudPanel.style.fontSize = "11px";
+hudPanel.style.lineHeight = "1.35";
 hudPanel.style.color = "#d9f7ff";
 hudPanel.style.whiteSpace = "pre";
-hudPanel.style.background = "rgba(12, 23, 34, 0.72)";
-hudPanel.style.border = "1px solid rgba(130, 182, 225, 0.45)";
-hudPanel.style.borderRadius = "6px";
+hudPanel.style.background = "rgba(9, 18, 28, 0.56)";
+hudPanel.style.border = "1px solid rgba(130, 182, 225, 0.28)";
+hudPanel.style.borderRadius = "10px";
+hudPanel.style.backdropFilter = "blur(6px)";
+hudPanel.style.pointerEvents = "none";
 hudPanel.style.zIndex = "10";
 document.body.appendChild(hudPanel);
 
@@ -29,15 +74,19 @@ playersPanel.id = "players-panel";
 playersPanel.style.position = "fixed";
 playersPanel.style.top = "12px";
 playersPanel.style.right = "12px";
-playersPanel.style.padding = "8px 12px";
+playersPanel.style.display = "none";
+playersPanel.style.maxWidth = "280px";
+playersPanel.style.padding = "6px 10px";
 playersPanel.style.fontFamily = "monospace";
-playersPanel.style.fontSize = "11px";
-playersPanel.style.lineHeight = "1.4";
+playersPanel.style.fontSize = "10px";
+playersPanel.style.lineHeight = "1.32";
 playersPanel.style.color = "#f3f6ff";
 playersPanel.style.whiteSpace = "pre";
-playersPanel.style.background = "rgba(12, 23, 34, 0.72)";
-playersPanel.style.border = "1px solid rgba(130, 182, 225, 0.45)";
-playersPanel.style.borderRadius = "6px";
+playersPanel.style.background = "rgba(9, 18, 28, 0.5)";
+playersPanel.style.border = "1px solid rgba(130, 182, 225, 0.24)";
+playersPanel.style.borderRadius = "10px";
+playersPanel.style.backdropFilter = "blur(6px)";
+playersPanel.style.pointerEvents = "none";
 playersPanel.style.zIndex = "10";
 document.body.appendChild(playersPanel);
 
@@ -47,17 +96,111 @@ partyPanel.style.position = "fixed";
 partyPanel.style.top = "12px";
 partyPanel.style.left = "50%";
 partyPanel.style.transform = "translateX(-50%)";
-partyPanel.style.padding = "8px 10px";
+partyPanel.style.display = "none";
+partyPanel.style.padding = "7px 10px";
 partyPanel.style.fontFamily = "monospace";
-partyPanel.style.fontSize = "11px";
-partyPanel.style.lineHeight = "1.35";
+partyPanel.style.fontSize = "10px";
+partyPanel.style.lineHeight = "1.3";
 partyPanel.style.color = "#eef7ff";
-partyPanel.style.background = "rgba(12, 23, 34, 0.76)";
-partyPanel.style.border = "1px solid rgba(130, 182, 225, 0.45)";
-partyPanel.style.borderRadius = "8px";
+partyPanel.style.background = "rgba(9, 18, 28, 0.56)";
+partyPanel.style.border = "1px solid rgba(130, 182, 225, 0.28)";
+partyPanel.style.borderRadius = "10px";
 partyPanel.style.zIndex = "12";
 partyPanel.style.minWidth = "280px";
-partyPanel.style.backdropFilter = "blur(4px)";
+partyPanel.style.backdropFilter = "blur(6px)";
+
+const preflightOverlay = document.createElement("div");
+preflightOverlay.id = "preflight-overlay";
+preflightOverlay.style.position = "fixed";
+preflightOverlay.style.inset = "0";
+preflightOverlay.style.display = "flex";
+preflightOverlay.style.alignItems = "center";
+preflightOverlay.style.justifyContent = "center";
+preflightOverlay.style.padding = "24px";
+preflightOverlay.style.background =
+  "linear-gradient(180deg, rgba(1, 5, 10, 0.36), rgba(1, 5, 10, 0.58))";
+preflightOverlay.style.zIndex = "20";
+
+const preflightCard = document.createElement("div");
+preflightCard.style.width = "min(460px, calc(100vw - 48px))";
+preflightCard.style.padding = "18px 18px 16px";
+preflightCard.style.borderRadius = "18px";
+preflightCard.style.border = "1px solid rgba(130, 182, 225, 0.28)";
+preflightCard.style.background =
+  "linear-gradient(180deg, rgba(10, 19, 30, 0.9), rgba(7, 14, 22, 0.82))";
+preflightCard.style.backdropFilter = "blur(10px)";
+preflightCard.style.boxShadow = "0 24px 60px rgba(0, 0, 0, 0.32)";
+
+const preflightTitle = document.createElement("div");
+preflightTitle.textContent = "Starseeker";
+preflightTitle.style.fontFamily = "monospace";
+preflightTitle.style.fontSize = "24px";
+preflightTitle.style.fontWeight = "700";
+preflightTitle.style.color = "#eef7ff";
+
+const preflightSubtitle = document.createElement("div");
+preflightSubtitle.textContent =
+  "Choose your pilot name and ship before entering the sector.";
+preflightSubtitle.style.marginTop = "6px";
+preflightSubtitle.style.fontFamily = "monospace";
+preflightSubtitle.style.fontSize = "11px";
+preflightSubtitle.style.lineHeight = "1.45";
+preflightSubtitle.style.color = "#9bc3e2";
+
+const profileHeader = document.createElement("div");
+profileHeader.textContent = "Pilot";
+profileHeader.style.fontSize = "11px";
+profileHeader.style.letterSpacing = "0.08em";
+profileHeader.style.textTransform = "uppercase";
+profileHeader.style.color = "#9bc3e2";
+
+const profileControls = document.createElement("div");
+profileControls.style.display = "grid";
+profileControls.style.gridTemplateColumns = "1.2fr 0.9fr";
+profileControls.style.gap = "6px";
+profileControls.style.marginTop = "8px";
+
+function stylePanelInput(input) {
+  input.style.minWidth = "0";
+  input.style.padding = "5px 8px";
+  input.style.borderRadius = "6px";
+  input.style.border = "1px solid rgba(130, 182, 225, 0.35)";
+  input.style.background = "rgba(9, 18, 28, 0.88)";
+  input.style.color = "#f3f6ff";
+  input.style.fontFamily = "monospace";
+  input.style.fontSize = "11px";
+}
+
+const profileNameInput = document.createElement("input");
+profileNameInput.type = "text";
+profileNameInput.placeholder = "Pilot name";
+profileNameInput.maxLength = 16;
+profileNameInput.autocomplete = "nickname";
+profileNameInput.spellcheck = false;
+stylePanelInput(profileNameInput);
+
+const profileShipSelect = document.createElement("select");
+stylePanelInput(profileShipSelect);
+for (let i = 0; i < SHIP_OPTIONS.length; i += 1) {
+  const option = SHIP_OPTIONS[i];
+  const optionElement = document.createElement("option");
+  optionElement.value = option.id;
+  optionElement.textContent = option.label;
+  profileShipSelect.append(optionElement);
+}
+
+profileControls.append(profileNameInput, profileShipSelect);
+
+const profileHint = document.createElement("div");
+profileHint.style.marginTop = "6px";
+profileHint.style.color = "#9bc3e2";
+profileHint.style.minHeight = "15px";
+profileHint.textContent = "Pilot name and ship lock for this sortie.";
+
+const panelDivider = document.createElement("div");
+panelDivider.style.margin = "10px 0 8px";
+panelDivider.style.height = "1px";
+panelDivider.style.background = "rgba(130, 182, 225, 0.2)";
 
 const partyHeader = document.createElement("div");
 partyHeader.textContent = "Party";
@@ -65,6 +208,19 @@ partyHeader.style.fontSize = "11px";
 partyHeader.style.letterSpacing = "0.08em";
 partyHeader.style.textTransform = "uppercase";
 partyHeader.style.color = "#9bc3e2";
+
+const hangarButton = document.createElement("button");
+hangarButton.type = "button";
+hangarButton.textContent = "Rejoin";
+stylePartyButton(hangarButton);
+hangarButton.style.padding = "4px 8px";
+hangarButton.style.fontSize = "10px";
+
+const partyHeaderRow = document.createElement("div");
+partyHeaderRow.style.display = "flex";
+partyHeaderRow.style.alignItems = "center";
+partyHeaderRow.style.justifyContent = "space-between";
+partyHeaderRow.style.gap = "8px";
 
 const partyCodeLabel = document.createElement("div");
 partyCodeLabel.style.marginTop = "4px";
@@ -100,14 +256,7 @@ joinPartyInput.autocapitalize = "characters";
 joinPartyInput.autocomplete = "off";
 joinPartyInput.spellcheck = false;
 joinPartyInput.style.flex = "1";
-joinPartyInput.style.minWidth = "0";
-joinPartyInput.style.padding = "5px 8px";
-joinPartyInput.style.borderRadius = "6px";
-joinPartyInput.style.border = "1px solid rgba(130, 182, 225, 0.35)";
-joinPartyInput.style.background = "rgba(9, 18, 28, 0.88)";
-joinPartyInput.style.color = "#f3f6ff";
-joinPartyInput.style.fontFamily = "monospace";
-joinPartyInput.style.fontSize = "11px";
+stylePanelInput(joinPartyInput);
 
 const joinPartyButton = document.createElement("button");
 joinPartyButton.type = "button";
@@ -121,24 +270,79 @@ partyStatus.style.marginTop = "6px";
 partyStatus.style.minHeight = "15px";
 partyStatus.style.color = "#9bc3e2";
 
-partyPanel.append(partyHeader, partyCodeLabel, partyControls, partyStatus);
+const launchButton = document.createElement("button");
+launchButton.type = "button";
+launchButton.textContent = "Launch";
+stylePartyButton(launchButton);
+launchButton.style.padding = "7px 12px";
+launchButton.style.fontSize = "12px";
+
+const launchStatus = document.createElement("div");
+launchStatus.style.marginTop = "8px";
+launchStatus.style.minHeight = "16px";
+launchStatus.style.fontFamily = "monospace";
+launchStatus.style.fontSize = "11px";
+launchStatus.style.color = "#9bc3e2";
+launchStatus.textContent = "Ready to enter the sector.";
+
+const preflightControlsHint = document.createElement("div");
+preflightControlsHint.textContent =
+  "W/S thrust  A/D yaw  Arrows pitch  Q/E roll  Shift boost  Space brake";
+preflightControlsHint.style.marginTop = "12px";
+preflightControlsHint.style.fontFamily = "monospace";
+preflightControlsHint.style.fontSize = "10px";
+preflightControlsHint.style.lineHeight = "1.45";
+preflightControlsHint.style.color = "#7ea3c3";
+
+const preflightActionRow = document.createElement("div");
+preflightActionRow.style.display = "flex";
+preflightActionRow.style.alignItems = "center";
+preflightActionRow.style.justifyContent = "space-between";
+preflightActionRow.style.gap = "12px";
+preflightActionRow.style.marginTop = "14px";
+
+const preflightActionHint = document.createElement("div");
+preflightActionHint.textContent = "Change ship or name on the next sortie.";
+preflightActionHint.style.fontFamily = "monospace";
+preflightActionHint.style.fontSize = "10px";
+preflightActionHint.style.color = "#7ea3c3";
+
+preflightActionRow.append(preflightActionHint, launchButton);
+preflightCard.append(
+  preflightTitle,
+  preflightSubtitle,
+  panelDivider,
+  profileHeader,
+  profileControls,
+  profileHint,
+  preflightActionRow,
+  launchStatus,
+  preflightControlsHint
+);
+preflightOverlay.appendChild(preflightCard);
+document.body.appendChild(preflightOverlay);
+
+partyHeaderRow.append(partyHeader, hangarButton);
+partyPanel.append(partyHeaderRow, partyCodeLabel, partyControls, partyStatus);
 document.body.appendChild(partyPanel);
 
 const controlsHint = document.createElement("div");
 controlsHint.id = "controls-hint";
 controlsHint.textContent =
-  "W/S thrust  A/D yaw  Arrows pitch  Q/E roll  Shift boost  Space brake";
+  "W/S thrust · A/D yaw · Arrows pitch · Q/E roll · Shift boost · Space brake";
 controlsHint.style.position = "fixed";
-controlsHint.style.left = "12px";
+controlsHint.style.left = "50%";
 controlsHint.style.bottom = "12px";
-controlsHint.style.padding = "6px 10px";
+controlsHint.style.transform = "translateX(-50%)";
+controlsHint.style.padding = "5px 9px";
 controlsHint.style.fontFamily = "monospace";
-controlsHint.style.fontSize = "11px";
-controlsHint.style.color = "#9bc3e2";
-controlsHint.style.background = "rgba(12, 23, 34, 0.62)";
-controlsHint.style.border = "1px solid rgba(130, 182, 225, 0.35)";
-controlsHint.style.borderRadius = "6px";
+controlsHint.style.fontSize = "10px";
+controlsHint.style.color = "#8fb1ce";
+controlsHint.style.background = "rgba(9, 18, 28, 0.38)";
+controlsHint.style.border = "1px solid rgba(130, 182, 225, 0.2)";
+controlsHint.style.borderRadius = "999px";
 controlsHint.style.zIndex = "10";
+controlsHint.style.pointerEvents = "none";
 document.body.appendChild(controlsHint);
 
 const homeMarker = document.createElement("div");
@@ -169,6 +373,103 @@ homeLabel.style.marginTop = "2px";
 homeLabel.style.textAlign = "center";
 homeMarker.append(homeArrow, homeLabel);
 document.body.appendChild(homeMarker);
+
+function sanitizeProfileName(rawName, fallback = "Pilot") {
+  const normalized = String(rawName || "")
+    .normalize("NFKC")
+    .replace(/\s+/g, " ")
+    .trim();
+  let filtered = "";
+  const chars = Array.from(normalized);
+  for (let i = 0; i < chars.length; i += 1) {
+    const char = chars[i];
+    if (/[\p{L}\p{N} _-]/u.test(char)) {
+      filtered += char;
+    }
+  }
+  filtered = filtered.replace(/\s+/g, " ").trim();
+  if (Array.from(filtered).length < 2) {
+    return fallback;
+  }
+  return Array.from(filtered).slice(0, 16).join("");
+}
+
+function sanitizeProfileNameDraft(rawName) {
+  const normalized = String(rawName || "")
+    .normalize("NFKC")
+    .replace(/\s+/g, " ");
+  let filtered = "";
+  const chars = Array.from(normalized);
+  for (let i = 0; i < chars.length; i += 1) {
+    const char = chars[i];
+    if (/[\p{L}\p{N} _-]/u.test(char)) {
+      filtered += char;
+    }
+  }
+  return Array.from(filtered.trimStart()).slice(0, 16).join("");
+}
+
+function normalizeShipId(shipId) {
+  const candidate = String(shipId || "").trim().toLowerCase();
+  if (SHIP_OPTION_MAP[candidate]) {
+    return candidate;
+  }
+  return DEFAULT_SHIP_ID;
+}
+
+function readStoredProfile() {
+  try {
+    const rawValue = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (!rawValue) {
+      return {
+        name: "Pilot",
+        shipId: DEFAULT_SHIP_ID
+      };
+    }
+    const parsed = JSON.parse(rawValue);
+    return {
+      name: sanitizeProfileName(parsed?.name, "Pilot"),
+      shipId: normalizeShipId(parsed?.shipId)
+    };
+  } catch {
+    return {
+      name: "Pilot",
+      shipId: DEFAULT_SHIP_ID
+    };
+  }
+}
+
+function persistProfile(profile) {
+  try {
+    window.localStorage.setItem(
+      PROFILE_STORAGE_KEY,
+      JSON.stringify({
+        name: sanitizeProfileName(profile?.name, "Pilot"),
+        shipId: normalizeShipId(profile?.shipId)
+      })
+    );
+  } catch {
+    // Ignore storage failures and keep runtime state only.
+  }
+}
+
+function resolveWebSocketUrl() {
+  const envUrl = String(import.meta.env.VITE_WS_URL || "").trim();
+  if (envUrl) {
+    return envUrl;
+  }
+
+  if (import.meta.env.DEV) {
+    return `ws://localhost:${LOCAL_WS_PORT}`;
+  }
+
+  const wsProtocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${wsProtocol}//${window.location.host}${DEFAULT_WS_PATH}`;
+}
+
+const preferredProfile = readStoredProfile();
+profileNameInput.value = preferredProfile.name;
+profileShipSelect.value = preferredProfile.shipId;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setSize(window.innerWidth, window.innerHeight);
@@ -228,12 +529,15 @@ const stationBeacon = new THREE.Mesh(
 );
 stationBeacon.position.y = 2.2;
 station.add(stationBeacon);
+
+const stationGlow = createGlowHalo(1.9, 0x69d0ff, 0.08);
+stationGlow.position.y = 1.45;
+station.add(stationGlow);
 scene.add(station);
 
 const DEPOSIT_POINT = new THREE.Vector3(0, 1.2, 0);
 const DEPOSIT_RADIUS = 4.2;
-const BONUS_PICKUP_RADIUS = 1.5;
-const MAGNET_PICKUP_RADIUS = 5.25;
+const BONUS_PICKUP_RADIUS = DEFAULT_PICKUP_RADIUS;
 const depositZone = new THREE.Mesh(
   new THREE.RingGeometry(DEPOSIT_RADIUS - 0.26, DEPOSIT_RADIUS + 0.26, 56),
   new THREE.MeshBasicMaterial({
@@ -247,60 +551,305 @@ depositZone.position.copy(DEPOSIT_POINT);
 depositZone.rotation.x = -Math.PI / 2;
 scene.add(depositZone);
 
-const ship = new THREE.Group();
-
-const shipBody = new THREE.Mesh(
-  new THREE.BoxGeometry(0.8, 0.32, 1.7),
-  new THREE.MeshStandardMaterial({
-    color: 0x78beff,
+function createFlatShipMaterial(color, emissive = null) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    emissive: emissive ?? color,
+    emissiveIntensity: emissive ? 0.12 : 0.06,
     flatShading: true
-  })
-);
-ship.add(shipBody);
+  });
+}
 
-const shipCockpit = new THREE.Mesh(
-  new THREE.BoxGeometry(0.45, 0.2, 0.55),
-  new THREE.MeshStandardMaterial({
-    color: 0xc8eeff,
-    flatShading: true
-  })
-);
-shipCockpit.position.set(0, 0.2, 0.2);
-ship.add(shipCockpit);
+function collectShipMaterials(root) {
+  const materials = [];
+  root.traverse((child) => {
+    if (child?.isMesh && child.material) {
+      materials.push(child.material);
+    }
+  });
+  return materials;
+}
 
-const leftWing = new THREE.Mesh(
-  new THREE.BoxGeometry(1.2, 0.05, 0.45),
-  new THREE.MeshStandardMaterial({
-    color: 0x3a86c9,
-    flatShading: true
-  })
-);
-leftWing.position.set(-0.75, -0.02, 0);
-ship.add(leftWing);
+function shipPalette(shipId) {
+  switch (shipId) {
+    case "hauler":
+      return { hull: 0xf3a55c, trim: 0xd97d34, canopy: 0xffdeb3 };
+    case "interceptor":
+      return { hull: 0xff7f7f, trim: 0xc74848, canopy: 0xffd4d4 };
+    case "prospector":
+      return { hull: 0x7fd6b3, trim: 0x3ea07f, canopy: 0xd8fff0 };
+    case "scout":
+    default:
+      return { hull: 0x78beff, trim: 0x3a86c9, canopy: 0xc8eeff };
+  }
+}
 
-const rightWing = leftWing.clone();
-rightWing.position.x = 0.75;
-ship.add(rightWing);
+function createMesh(geometry, color, emissive = null) {
+  return new THREE.Mesh(
+    geometry,
+    createFlatShipMaterial(color, emissive)
+  );
+}
 
+function buildShipModel(shipId) {
+  const palette = shipPalette(shipId);
+  const group = new THREE.Group();
+
+  if (shipId === "hauler") {
+    const body = createMesh(new THREE.BoxGeometry(0.92, 0.42, 1.55), palette.hull);
+    group.add(body);
+
+    const cockpit = createMesh(
+      new THREE.BoxGeometry(0.48, 0.22, 0.48),
+      palette.canopy
+    );
+    cockpit.position.set(0, 0.24, 0.28);
+    group.add(cockpit);
+
+    const podGeometry = new THREE.BoxGeometry(0.34, 0.28, 0.88);
+    const leftPod = createMesh(podGeometry, palette.trim);
+    leftPod.position.set(-0.82, -0.04, -0.04);
+    group.add(leftPod);
+
+    const rightPod = createMesh(podGeometry, palette.trim);
+    rightPod.position.copy(leftPod.position);
+    rightPod.position.x *= -1;
+    group.add(rightPod);
+
+    const strutGeometry = new THREE.BoxGeometry(1.62, 0.06, 0.16);
+    const strut = createMesh(strutGeometry, palette.trim);
+    strut.position.set(0, -0.02, -0.02);
+    group.add(strut);
+
+    const fin = createMesh(new THREE.BoxGeometry(0.12, 0.45, 0.42), palette.trim);
+    fin.position.set(0, 0.28, -0.52);
+    group.add(fin);
+  } else if (shipId === "interceptor") {
+    const hull = createMesh(new THREE.ConeGeometry(0.34, 1.9, 6), palette.hull);
+    hull.rotation.x = Math.PI / 2;
+    hull.position.z = -0.1;
+    group.add(hull);
+
+    const cockpit = createMesh(
+      new THREE.BoxGeometry(0.34, 0.16, 0.48),
+      palette.canopy
+    );
+    cockpit.position.set(0, 0.14, 0.34);
+    group.add(cockpit);
+
+    const wingGeometry = new THREE.BoxGeometry(1.62, 0.04, 0.42);
+    const wing = createMesh(wingGeometry, palette.trim);
+    wing.position.set(0, -0.02, -0.08);
+    wing.rotation.z = 0.18;
+    group.add(wing);
+
+    const tailLeft = createMesh(
+      new THREE.BoxGeometry(0.14, 0.28, 0.52),
+      palette.trim
+    );
+    tailLeft.position.set(-0.28, 0.12, -0.72);
+    tailLeft.rotation.z = -0.22;
+    group.add(tailLeft);
+
+    const tailRight = createMesh(
+      new THREE.BoxGeometry(0.14, 0.28, 0.52),
+      palette.trim
+    );
+    tailRight.position.copy(tailLeft.position);
+    tailRight.position.x *= -1;
+    tailRight.rotation.z *= -1;
+    group.add(tailRight);
+  } else if (shipId === "prospector") {
+    const body = createMesh(
+      new THREE.CylinderGeometry(0.28, 0.54, 1.5, 6),
+      palette.hull
+    );
+    body.rotation.x = Math.PI / 2;
+    group.add(body);
+
+    const canopy = createMesh(
+      new THREE.BoxGeometry(0.38, 0.18, 0.44),
+      palette.canopy
+    );
+    canopy.position.set(0, 0.18, 0.24);
+    group.add(canopy);
+
+    const drill = createMesh(new THREE.ConeGeometry(0.16, 0.46, 5), palette.trim);
+    drill.rotation.x = -Math.PI / 2;
+    drill.position.set(0, -0.02, 0.96);
+    group.add(drill);
+
+    const armGeometry = new THREE.BoxGeometry(1.22, 0.06, 0.18);
+    const arm = createMesh(armGeometry, palette.trim);
+    arm.position.set(0, -0.06, -0.12);
+    group.add(arm);
+
+    const nacelleGeometry = new THREE.CapsuleGeometry(0.12, 0.42, 3, 6);
+    const leftNacelle = createMesh(nacelleGeometry, palette.trim);
+    leftNacelle.position.set(-0.64, -0.1, -0.14);
+    leftNacelle.rotation.z = Math.PI / 2;
+    group.add(leftNacelle);
+
+    const rightNacelle = createMesh(nacelleGeometry, palette.trim);
+    rightNacelle.position.copy(leftNacelle.position);
+    rightNacelle.position.x *= -1;
+    rightNacelle.rotation.z = Math.PI / 2;
+    group.add(rightNacelle);
+  } else {
+    const body = createMesh(new THREE.BoxGeometry(0.8, 0.32, 1.7), palette.hull);
+    group.add(body);
+
+    const cockpit = createMesh(
+      new THREE.BoxGeometry(0.45, 0.2, 0.55),
+      palette.canopy
+    );
+    cockpit.position.set(0, 0.2, 0.2);
+    group.add(cockpit);
+
+    const wingGeometry = new THREE.BoxGeometry(1.2, 0.05, 0.45);
+    const leftWing = createMesh(wingGeometry, palette.trim);
+    leftWing.position.set(-0.75, -0.02, 0);
+    group.add(leftWing);
+
+    const rightWing = createMesh(wingGeometry, palette.trim);
+    rightWing.position.set(0.75, -0.02, 0);
+    group.add(rightWing);
+  }
+
+  return {
+    group,
+    materials: collectShipMaterials(group)
+  };
+}
+
+function createNameplate() {
+  const canvas = document.createElement("canvas");
+  canvas.width = 288;
+  canvas.height = 56;
+  const context = canvas.getContext("2d");
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.minFilter = THREE.LinearFilter;
+  texture.generateMipmaps = false;
+  const material = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false
+  });
+  const sprite = new THREE.Sprite(material);
+  sprite.scale.set(2.2, 0.42, 1);
+  sprite.position.set(0, 1.2, 0);
+  sprite.renderOrder = 24;
+  return {
+    canvas,
+    context,
+    texture,
+    material,
+    sprite,
+    signature: ""
+  };
+}
+
+function updateNameplate(nameplate, name, tone = "other") {
+  if (!nameplate) {
+    return;
+  }
+
+  const theme = NAMEPLATE_THEMES[tone] || NAMEPLATE_THEMES.other;
+  const safeName = String(name || "Pilot").trim() || "Pilot";
+  const signature = `${safeName}:${tone}`;
+  if (nameplate.signature === signature) {
+    return;
+  }
+
+  nameplate.signature = signature;
+  const context = nameplate.context;
+  context.clearRect(0, 0, nameplate.canvas.width, nameplate.canvas.height);
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.font = "600 24px monospace";
+  context.lineWidth = 3;
+  context.strokeStyle = "rgba(2, 8, 14, 0.9)";
+  context.shadowColor = "rgba(0, 0, 0, 0.55)";
+  context.shadowBlur = 8;
+  context.strokeText(safeName, nameplate.canvas.width / 2, nameplate.canvas.height / 2);
+  context.fillStyle = tone === "party" ? "#b9ffd2" : "#eaf4ff";
+  context.fillText(safeName, nameplate.canvas.width / 2, nameplate.canvas.height / 2);
+  nameplate.texture.needsUpdate = true;
+}
+
+function createShipContainer(initialShipId = DEFAULT_SHIP_ID) {
+  const root = new THREE.Group();
+  const modelAnchor = new THREE.Group();
+  const nameplate = createNameplate();
+  root.add(modelAnchor);
+  root.add(nameplate.sprite);
+  root.userData.modelAnchor = modelAnchor;
+  root.userData.nameplate = nameplate;
+  root.userData.materials = [];
+  root.userData.shipId = null;
+  setShipModel(root, initialShipId);
+  return root;
+}
+
+function setShipModel(shipRoot, shipId) {
+  const normalizedShipId = normalizeShipId(shipId);
+  if (shipRoot.userData.shipId === normalizedShipId) {
+    return;
+  }
+
+  const modelAnchor = shipRoot.userData.modelAnchor;
+  if (!modelAnchor) {
+    return;
+  }
+
+  while (modelAnchor.children.length > 0) {
+    modelAnchor.remove(modelAnchor.children[0]);
+  }
+
+  const model = buildShipModel(normalizedShipId);
+  modelAnchor.add(model.group);
+  shipRoot.userData.materials = model.materials;
+  shipRoot.userData.shipId = normalizedShipId;
+}
+
+function applyShipProfile(shipRoot, shipId, name, tone) {
+  setShipModel(shipRoot, shipId);
+  updateNameplate(shipRoot.userData.nameplate, name, tone);
+  if (shipRoot.userData.nameplate?.sprite) {
+    shipRoot.userData.nameplate.sprite.visible = tone !== "self";
+  }
+}
+
+const ship = createShipContainer(preferredProfile.shipId);
 ship.position.set(0, 1.2, 14);
 ship.quaternion.set(0, 0, 0, 1);
+applyShipProfile(ship, preferredProfile.shipId, preferredProfile.name, "self");
 
-const magnetRangeIndicator = new THREE.Mesh(
-  new THREE.RingGeometry(
-    MAGNET_PICKUP_RADIUS - 0.12,
-    MAGNET_PICKUP_RADIUS + 0.12,
-    64
-  ),
+const magnetRangeIndicator = new THREE.Group();
+const magnetRangeShell = new THREE.Mesh(
+  new THREE.SphereGeometry(MAGNET_PICKUP_RADIUS, 18, 18),
   new THREE.MeshBasicMaterial({
     color: 0x8cf783,
     transparent: true,
-    opacity: 0.22,
-    side: THREE.DoubleSide,
+    opacity: 0.055,
+    wireframe: true,
     depthWrite: false
   })
 );
-magnetRangeIndicator.rotation.x = -Math.PI / 2;
-magnetRangeIndicator.position.y = -0.18;
+const magnetRangeAura = new THREE.Mesh(
+  new THREE.SphereGeometry(MAGNET_PICKUP_RADIUS * 0.985, 18, 18),
+  new THREE.MeshBasicMaterial({
+    color: 0x8cf783,
+    transparent: true,
+    opacity: 0.032,
+    depthWrite: false
+  })
+);
+magnetRangeIndicator.add(magnetRangeAura, magnetRangeShell);
+magnetRangeIndicator.userData.shell = magnetRangeShell;
+magnetRangeIndicator.userData.aura = magnetRangeAura;
 magnetRangeIndicator.visible = false;
 ship.add(magnetRangeIndicator);
 
@@ -314,6 +863,8 @@ const hotspotGroup = new THREE.Group();
 scene.add(hotspotGroup);
 const anomalyGroup = new THREE.Group();
 scene.add(anomalyGroup);
+const cometGroup = new THREE.Group();
+scene.add(cometGroup);
 
 const EFFECT_TYPE_LABEL = {
   turbo: "Turbo",
@@ -331,9 +882,27 @@ const EFFECT_COLORS = {
   jammer: { core: 0xd58cff, ring: 0xe6c2ff }
 };
 
+function createGlowHalo(radius, color, opacity) {
+  return new THREE.Mesh(
+    new THREE.SphereGeometry(radius, 14, 14),
+    new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false
+    })
+  );
+}
+
 function createBonusMesh(source = "ambient") {
   const isComet = source === "comet";
   const bonusMesh = new THREE.Group();
+  const halo = createGlowHalo(
+    isComet ? 1.28 : 1.04,
+    isComet ? 0x7ccfff : 0xffe1a8,
+    isComet ? 0.13 : 0.1
+  );
+  bonusMesh.add(halo);
 
   const bonusCore = new THREE.Mesh(
     new THREE.OctahedronGeometry(isComet ? 0.43 : 0.36, 0),
@@ -358,6 +927,7 @@ function createBonusMesh(source = "ambient") {
   bonusMesh.add(bonusRing);
 
   bonusMesh.userData.source = source;
+  bonusMesh.userData.halo = halo;
   bonusMesh.userData.core = bonusCore;
   bonusMesh.userData.ring = bonusRing;
 
@@ -367,6 +937,8 @@ function createBonusMesh(source = "ambient") {
 function createEffectPickupMesh(effectType) {
   const colors = EFFECT_COLORS[effectType] || EFFECT_COLORS.turbo;
   const pickupMesh = new THREE.Group();
+  const halo = createGlowHalo(1.08, colors.ring, 0.11);
+  pickupMesh.add(halo);
 
   const core = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.32, 0),
@@ -390,6 +962,7 @@ function createEffectPickupMesh(effectType) {
   ring.rotation.x = Math.PI / 2;
   pickupMesh.add(ring);
 
+  pickupMesh.userData.halo = halo;
   pickupMesh.userData.core = core;
   pickupMesh.userData.ring = ring;
   pickupMesh.userData.effectType = effectType;
@@ -399,18 +972,52 @@ function createEffectPickupMesh(effectType) {
 function createHotspotMesh() {
   const hotspotMesh = new THREE.Group();
 
-  const ring = new THREE.Mesh(
-    new THREE.RingGeometry(0.93, 1.07, 52),
+  const shell = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 16, 16),
     new THREE.MeshBasicMaterial({
       color: 0x3b7ec2,
       transparent: true,
-      opacity: 0.14,
-      side: THREE.DoubleSide,
+      opacity: 0.05,
+      wireframe: true,
       depthWrite: false
     })
   );
-  ring.rotation.x = -Math.PI / 2;
+  hotspotMesh.add(shell);
+
+  const aura = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 14, 14),
+    new THREE.MeshBasicMaterial({
+      color: 0x74b7ff,
+      transparent: true,
+      opacity: 0.035,
+      depthWrite: false
+    })
+  );
+  hotspotMesh.add(aura);
+
+  const ring = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.04, 10, 48),
+    new THREE.MeshBasicMaterial({
+      color: 0x8ec3ff,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false
+    })
+  );
+  ring.rotation.x = Math.PI / 2;
   hotspotMesh.add(ring);
+
+  const verticalRing = new THREE.Mesh(
+    new THREE.TorusGeometry(1, 0.03, 10, 42),
+    new THREE.MeshBasicMaterial({
+      color: 0x8ec3ff,
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false
+    })
+  );
+  verticalRing.rotation.z = Math.PI / 2;
+  hotspotMesh.add(verticalRing);
 
   const center = new THREE.Mesh(
     new THREE.SphereGeometry(0.24, 6, 6),
@@ -423,7 +1030,10 @@ function createHotspotMesh() {
   center.position.y = 0.02;
   hotspotMesh.add(center);
 
+  hotspotMesh.userData.shell = shell;
+  hotspotMesh.userData.aura = aura;
   hotspotMesh.userData.ring = ring;
+  hotspotMesh.userData.verticalRing = verticalRing;
   hotspotMesh.userData.center = center;
   return hotspotMesh;
 }
@@ -462,49 +1072,90 @@ function createAnomalyMesh() {
   return anomalyMesh;
 }
 
+function createCometVisual() {
+  const cometMesh = new THREE.Group();
+  cometMesh.renderOrder = 28;
+
+  const tail = new THREE.Mesh(
+    new THREE.ConeGeometry(0.86, 8.8, 14, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0x80d8ff,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false
+    })
+  );
+  tail.rotation.x = -Math.PI / 2;
+  tail.position.z = -4.4;
+  tail.renderOrder = 28;
+  cometMesh.add(tail);
+
+  const streak = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.14, 0.34, 5.4, 12, 1, true),
+    new THREE.MeshBasicMaterial({
+      color: 0xd9f5ff,
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false
+    })
+  );
+  streak.rotation.x = Math.PI / 2;
+  streak.position.z = -2.7;
+  streak.renderOrder = 29;
+  cometMesh.add(streak);
+
+  const glow = new THREE.Mesh(
+    new THREE.SphereGeometry(1.7, 16, 16),
+    new THREE.MeshBasicMaterial({
+      color: 0x7bcfff,
+      transparent: true,
+      opacity: 0.2,
+      depthWrite: false
+    })
+  );
+  glow.renderOrder = 29;
+  cometMesh.add(glow);
+
+  const innerGlow = new THREE.Mesh(
+    new THREE.SphereGeometry(1.05, 14, 14),
+    new THREE.MeshBasicMaterial({
+      color: 0xe6fbff,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false
+    })
+  );
+  innerGlow.renderOrder = 30;
+  cometMesh.add(innerGlow);
+
+  const core = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.72, 0),
+    new THREE.MeshStandardMaterial({
+      color: 0xf4fbff,
+      emissive: 0x8ad7ff,
+      emissiveIntensity: 2.4,
+      flatShading: true
+    })
+  );
+  core.renderOrder = 31;
+  cometMesh.add(core);
+
+  const light = new THREE.PointLight(0x8fdcff, 2.1, 34, 2);
+  light.position.set(0, 0, 0.5);
+  cometMesh.add(light);
+
+  cometMesh.userData.tail = tail;
+  cometMesh.userData.streak = streak;
+  cometMesh.userData.glow = glow;
+  cometMesh.userData.innerGlow = innerGlow;
+  cometMesh.userData.core = core;
+  cometMesh.userData.light = light;
+  cometMesh.visible = false;
+  return cometMesh;
+}
+
 function createRemoteShipMesh() {
-  const remoteShip = new THREE.Group();
-  const materials = [];
-
-  const remoteBody = new THREE.Mesh(
-    new THREE.BoxGeometry(0.8, 0.32, 1.7),
-    new THREE.MeshStandardMaterial({
-      color: 0xffa85b,
-      flatShading: true
-    })
-  );
-  materials.push(remoteBody.material);
-  remoteShip.add(remoteBody);
-
-  const remoteCockpit = new THREE.Mesh(
-    new THREE.BoxGeometry(0.45, 0.2, 0.55),
-    new THREE.MeshStandardMaterial({
-      color: 0xffddb9,
-      flatShading: true
-    })
-  );
-  materials.push(remoteCockpit.material);
-  remoteCockpit.position.set(0, 0.2, 0.2);
-  remoteShip.add(remoteCockpit);
-
-  const remoteLeftWing = new THREE.Mesh(
-    new THREE.BoxGeometry(1.2, 0.05, 0.45),
-    new THREE.MeshStandardMaterial({
-      color: 0xd97d34,
-      flatShading: true
-    })
-  );
-  materials.push(remoteLeftWing.material);
-  remoteLeftWing.position.set(-0.75, -0.02, 0);
-  remoteShip.add(remoteLeftWing);
-
-  const remoteRightWing = remoteLeftWing.clone();
-  remoteRightWing.position.x = 0.75;
-  materials.push(remoteRightWing.material);
-  remoteShip.add(remoteRightWing);
-
-  remoteShip.userData.materials = materials;
-  return remoteShip;
+  return createShipContainer(DEFAULT_SHIP_ID);
 }
 
 const HOME_POINT = DEPOSIT_POINT.clone();
@@ -515,22 +1166,20 @@ function wrapToSpan(value, span, halfSpan) {
   return ((((value + halfSpan) % span) + span) % span) - halfSpan;
 }
 
-function createStarLayer({ count, span, size, color, opacity, parallax }) {
-  const base = new Float32Array(count * 3);
+function createStarLayer({ count, radius, thickness, size, color, opacity }) {
   const positions = new Float32Array(count * 3);
   for (let i = 0; i < count; i += 1) {
     const index = i * 3;
-    base[index] = (Math.random() - 0.5) * span;
-    base[index + 1] = (Math.random() - 0.5) * span;
-    base[index + 2] = (Math.random() - 0.5) * span;
-    positions[index] = base[index];
-    positions[index + 1] = base[index + 1];
-    positions[index + 2] = base[index + 2];
+    const theta = Math.random() * Math.PI * 2;
+    const u = Math.random() * 2 - 1;
+    const shellRadius = radius - Math.random() * thickness;
+    const ring = Math.sqrt(1 - u * u);
+    positions[index] = Math.cos(theta) * ring * shellRadius;
+    positions[index + 1] = u * shellRadius;
+    positions[index + 2] = Math.sin(theta) * ring * shellRadius;
   }
-
   const geometry = new THREE.BufferGeometry();
-  const attribute = new THREE.BufferAttribute(positions, 3);
-  geometry.setAttribute("position", attribute);
+  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
 
   const material = new THREE.PointsMaterial({
     color,
@@ -542,81 +1191,190 @@ function createStarLayer({ count, span, size, color, opacity, parallax }) {
   });
 
   const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
   scene.add(points);
 
   return {
-    points,
-    attribute,
-    base,
-    positions,
-    span,
-    halfSpan: span / 2,
-    parallax
+    points
   };
 }
 
 const starLayers = [
   createStarLayer({
-    count: 1800,
-    span: 420,
+    count: 2000,
+    radius: 300,
+    thickness: 54,
     size: 0.16,
     color: 0x87b9dd,
     opacity: 0.45,
-    parallax: 0.2
+    parallax: 0.16,
+    drift: 0.00004
   }),
   createStarLayer({
-    count: 1300,
-    span: 310,
+    count: 1500,
+    radius: 236,
+    thickness: 40,
     size: 0.18,
     color: 0xa8d8f6,
     opacity: 0.65,
-    parallax: 0.45
+    parallax: 0.3,
+    drift: 0.00007
   }),
   createStarLayer({
-    count: 900,
-    span: 220,
+    count: 1100,
+    radius: 168,
+    thickness: 32,
     size: 0.22,
     color: 0xd5f1ff,
     opacity: 0.85,
-    parallax: 0.82
+    parallax: 0.52,
+    drift: 0.00011
   })
 ];
+
+function createNearFieldStarDrift({
+  count,
+  width,
+  height,
+  depth,
+  size,
+  color
+}) {
+  const positions = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    const index = i * 3;
+    positions[index] = (Math.random() - 0.5) * width;
+    positions[index + 1] = (Math.random() - 0.5) * height;
+    positions[index + 2] = -Math.random() * depth;
+  }
+
+  const geometry = new THREE.BufferGeometry();
+  const attribute = new THREE.BufferAttribute(positions, 3);
+  geometry.setAttribute("position", attribute);
+  const material = new THREE.PointsMaterial({
+    color,
+    size,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    sizeAttenuation: true
+  });
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+  scene.add(points);
+  return {
+    points,
+    positions,
+    attribute,
+    width,
+    height,
+    depth
+  };
+}
+
+const nearFieldStars = createNearFieldStarDrift({
+  count: 280,
+  width: 34,
+  height: 24,
+  depth: 78,
+  size: 0.18,
+  color: 0xd7efff
+});
 
 function updateStarLayers(anchor) {
   for (let layerIndex = 0; layerIndex < starLayers.length; layerIndex += 1) {
     const layer = starLayers[layerIndex];
-    const shiftX = -anchor.x * layer.parallax;
-    const shiftY = -anchor.y * layer.parallax;
-    const shiftZ = -anchor.z * layer.parallax;
-
-    for (let i = 0; i < layer.positions.length; i += 3) {
-      layer.positions[i] = wrapToSpan(
-        layer.base[i] + shiftX,
-        layer.span,
-        layer.halfSpan
-      );
-      layer.positions[i + 1] = wrapToSpan(
-        layer.base[i + 1] + shiftY,
-        layer.span,
-        layer.halfSpan
-      );
-      layer.positions[i + 2] = wrapToSpan(
-        layer.base[i + 2] + shiftZ,
-        layer.span,
-        layer.halfSpan
-      );
-    }
-
-    layer.attribute.needsUpdate = true;
     layer.points.position.copy(anchor);
+  }
+}
+
+function stableLabelSide(playerId) {
+  let hash = 0;
+  const safeId = String(playerId || "");
+  for (let i = 0; i < safeId.length; i += 1) {
+    hash = (hash * 31 + safeId.charCodeAt(i)) >>> 0;
+  }
+  return hash % 2 === 0 ? -1 : 1;
+}
+
+function updateNearFieldStars(dt) {
+  nearFieldStars.points.position.copy(camera.position);
+  nearFieldStars.points.quaternion.copy(camera.quaternion);
+
+  nearFieldLocalVelocity.copy(serverVelocity).applyQuaternion(
+    camera.quaternion.clone().invert()
+  );
+  const speed = serverVelocity.length();
+  const speedNorm = THREE.MathUtils.clamp(speed / 36, 0, 1);
+  nearFieldStars.points.material.opacity = speedNorm * 0.42;
+
+  if (speedNorm <= 0.015) {
+    return;
+  }
+
+  const positions = nearFieldStars.positions;
+  const width = nearFieldStars.width;
+  const height = nearFieldStars.height;
+  const depth = nearFieldStars.depth;
+  const motionScale = dt * 1.8;
+
+  for (let i = 0; i < positions.length; i += 3) {
+    positions[i] += -nearFieldLocalVelocity.x * motionScale;
+    positions[i + 1] += -nearFieldLocalVelocity.y * motionScale;
+    positions[i + 2] += -nearFieldLocalVelocity.z * motionScale;
+
+    positions[i] = wrapToSpan(positions[i], width, width * 0.5);
+    positions[i + 1] = wrapToSpan(positions[i + 1], height, height * 0.5);
+    positions[i + 2] = wrapToSpan(positions[i + 2] + depth * 0.5, depth, depth * 0.5) - depth * 0.5;
+  }
+
+  nearFieldStars.attribute.needsUpdate = true;
+}
+
+function updateRemoteNameplatePlacement(remoteState) {
+  const nameplate = remoteState.ship.userData.nameplate;
+  const sprite = nameplate?.sprite;
+  if (!sprite) {
+    return;
+  }
+
+  const distance = camera.position.distanceTo(remoteState.ship.position);
+  cameraUpVector.set(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
+  cameraRightVector.set(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
+
+  const verticalOffset = THREE.MathUtils.clamp(0.95 + distance * 0.06, 1.15, 2.5);
+  const lateralOffset =
+    distance < 15
+      ? remoteState.labelSide *
+        THREE.MathUtils.clamp((15 - distance) * 0.085, 0.08, 0.44)
+      : 0;
+
+  labelWorldOffset
+    .copy(cameraUpVector)
+    .multiplyScalar(verticalOffset)
+    .addScaledVector(cameraRightVector, lateralOffset);
+
+  inverseShipQuaternion.copy(remoteState.ship.quaternion).invert();
+  labelLocalOffset.copy(labelWorldOffset).applyQuaternion(inverseShipQuaternion);
+  sprite.position.copy(labelLocalOffset);
+
+  const scale = THREE.MathUtils.clamp(0.82 + distance * 0.045, 0.95, 1.55);
+  sprite.scale.set(2.2 * scale, 0.42 * scale, 1);
+  if (nameplate.material) {
+    nameplate.material.opacity = remoteState.jammed
+      ? 0.24
+      : THREE.MathUtils.clamp(0.7 + distance * 0.018, 0.74, 1);
   }
 }
 
 const flightState = {
   cargo: 0,
   score: 0,
+  preflightVisible: true,
   serverConnected: false,
   playerId: null,
+  playerName: preferredProfile.name,
+  shipId: preferredProfile.shipId,
   partyCode: null,
   partyRole: "solo",
   partyLeaderId: null,
@@ -629,7 +1387,15 @@ const flightState = {
   activeEffects: [],
   pingTargetBonusIds: new Set()
 };
+const localProfile = {
+  name: preferredProfile.name,
+  shipId: preferredProfile.shipId
+};
 const playerStatsById = new Map();
+let lastSentProfileSignature = "";
+let allowAutoReconnect = false;
+let controlsHintDismissTimer = 0;
+let pendingDisconnectMessage = "Ready to enter the sector.";
 
 const INTERPOLATION_DELAY_MS = 100;
 const SNAPSHOT_BUFFER_SIZE = 5;
@@ -643,6 +1409,7 @@ const hotspotVisuals = new Map();
 let anomalyVisual = null;
 let anomalyPulseSeed = Math.random() * Math.PI * 2;
 let anomalyBaseY = 0;
+let cometVisual = null;
 
 const serverVelocity = new THREE.Vector3(0, 0, 0);
 const localForward = new THREE.Vector3(0, 0, -1);
@@ -657,6 +1424,17 @@ const interpolationQuaternion = new THREE.Quaternion();
 const remoteInterpolationPosition = new THREE.Vector3();
 const remoteInterpolationVelocity = new THREE.Vector3();
 const remoteInterpolationQuaternion = new THREE.Quaternion();
+const nearFieldLocalVelocity = new THREE.Vector3();
+const cameraUpVector = new THREE.Vector3();
+const cameraRightVector = new THREE.Vector3();
+const labelWorldOffset = new THREE.Vector3();
+const labelLocalOffset = new THREE.Vector3();
+const inverseShipQuaternion = new THREE.Quaternion();
+const cometTargetPosition = new THREE.Vector3();
+const cometCurrentDirection = new THREE.Vector3(0, 0, 1);
+const cometTargetDirection = new THREE.Vector3(0, 0, 1);
+const cometTargetQuaternion = new THREE.Quaternion();
+const COMET_FORWARD_AXIS = new THREE.Vector3(0, 0, 1);
 
 const inputKeys = {
   w: false,
@@ -747,6 +1525,42 @@ function clearMovementInputs() {
   }
 }
 
+function setInGameUiVisible(visible) {
+  hudPanel.style.display = visible ? "block" : "none";
+  partyPanel.style.display = visible ? "block" : "none";
+  controlsHint.style.display = visible ? "block" : "none";
+  if (!visible) {
+    playersPanel.style.display = "none";
+  }
+}
+
+function showPreflight(message = "Ready to enter the sector.") {
+  flightState.preflightVisible = true;
+  preflightOverlay.style.display = "flex";
+  launchStatus.textContent = message;
+  launchStatus.style.color = "#9bc3e2";
+  launchButton.disabled = false;
+  launchButton.style.opacity = "1";
+  launchButton.style.cursor = "pointer";
+  setInGameUiVisible(false);
+}
+
+function hidePreflight() {
+  flightState.preflightVisible = false;
+  preflightOverlay.style.display = "none";
+  setInGameUiVisible(true);
+}
+
+function dismissControlsHintLater() {
+  if (controlsHintDismissTimer) {
+    window.clearTimeout(controlsHintDismissTimer);
+  }
+  controlsHint.style.opacity = "0.82";
+  controlsHintDismissTimer = window.setTimeout(() => {
+    controlsHint.style.opacity = "0.24";
+  }, 9000);
+}
+
 function updatePartyPanel() {
   const codeText = flightState.partyCode || "none";
   const roleText =
@@ -756,6 +1570,8 @@ function updatePartyPanel() {
         ? `member of ${flightState.partyLeaderId || "party"}`
         : "solo";
   partyCodeLabel.textContent = `Code: ${codeText}  Role: ${roleText}`;
+  partyPanel.style.display =
+    !flightState.preflightVisible && flightState.serverConnected ? "block" : "none";
 
   if (flightState.partyStatusTone === "error") {
     partyStatus.style.color = "#ffb6b6";
@@ -765,62 +1581,80 @@ function updatePartyPanel() {
     partyStatus.style.color = "#9bc3e2";
   }
   partyStatus.textContent = flightState.partyStatusText;
+
+  const partyControlsEnabled = flightState.serverConnected;
+  createPartyButton.disabled = !partyControlsEnabled;
+  joinPartyButton.disabled = !partyControlsEnabled;
+  joinPartyInput.disabled = !partyControlsEnabled;
+  createPartyButton.style.opacity = partyControlsEnabled ? "1" : "0.55";
+  joinPartyButton.style.opacity = partyControlsEnabled ? "1" : "0.55";
+  joinPartyInput.style.opacity = partyControlsEnabled ? "1" : "0.65";
+  createPartyButton.style.cursor = partyControlsEnabled ? "pointer" : "not-allowed";
+  joinPartyButton.style.cursor = partyControlsEnabled ? "pointer" : "not-allowed";
+  joinPartyInput.placeholder = partyControlsEnabled ? "Party code" : "Server offline";
+  hangarButton.disabled = !flightState.serverConnected;
+  hangarButton.style.opacity = flightState.serverConnected ? "1" : "0.55";
+  hangarButton.style.cursor = flightState.serverConnected ? "pointer" : "not-allowed";
 }
 
 function updateHud() {
+  hudPanel.style.display =
+    !flightState.preflightVisible && flightState.serverConnected ? "block" : "none";
   const serverStatus = flightState.serverConnected
     ? "connected"
     : "disconnected";
-  orientationEuler.setFromQuaternion(ship.quaternion, "YXZ");
-  const pitchDeg = THREE.MathUtils.radToDeg(orientationEuler.x);
-  const rollDeg = THREE.MathUtils.radToDeg(orientationEuler.z);
   const magnetEffect = getEffect(flightState.activeEffects, "magnet");
   const pickupRadius =
     Number(magnetEffect?.data?.pickupRadius) ||
     (magnetEffect ? MAGNET_PICKUP_RADIUS : BONUS_PICKUP_RADIUS);
-  hudPanel.textContent = [
-    `Speed: ${serverVelocity.length().toFixed(1)}`,
-    `Cargo: ${flightState.cargo}`,
-    `Score: ${flightState.score}`,
-    `Pickup: ${pickupRadius.toFixed(1)}u${magnetEffect ? " magnet" : ""}`,
-    `Pitch: ${pitchDeg.toFixed(1)} deg`,
-    `Roll: ${rollDeg.toFixed(1)} deg`,
-    `Comet: ${
-      flightState.cometActive
-        ? `active (${Math.ceil(flightState.cometRemainingMs / 1000)}s)`
-        : "idle"
-    }`,
-    `Anomaly: ${
-      flightState.anomalyActive
-        ? `active (${Math.ceil(flightState.anomalyTtlMs / 1000)}s)`
-        : "idle"
-    }`,
-    `Effects: ${summarizeEffects(flightState.activeEffects)}`,
-    `Server: ${serverStatus}`
-  ].join("\n");
+  const effectParts = [];
+  if (magnetEffect) {
+    effectParts.push(`magnet ${Math.ceil(magnetEffect.remainingMs / 1000)}s`);
+  }
+  const activeEffects = flightState.activeEffects.filter(
+    (effect) => effect.type !== "magnet"
+  );
+  for (let i = 0; i < activeEffects.length; i += 1) {
+    const effect = activeEffects[i];
+    const label = EFFECT_TYPE_LABEL[effect.type] || effect.type;
+    effectParts.push(`${label.toLowerCase()} ${Math.ceil(effect.remainingMs / 1000)}s`);
+  }
+  if (flightState.cometActive) {
+    effectParts.push(`comet ${Math.ceil(flightState.cometRemainingMs / 1000)}s`);
+  }
+  if (flightState.anomalyActive) {
+    effectParts.push(`anomaly ${Math.ceil(flightState.anomalyTtlMs / 1000)}s`);
+  }
+
+  const lines = [
+    `SPD ${serverVelocity.length().toFixed(1)} · C ${flightState.cargo} · S ${flightState.score} · ${serverStatus}`
+  ];
+  if (magnetEffect || pickupRadius > BONUS_PICKUP_RADIUS) {
+    lines.push(`PICKUP ${pickupRadius.toFixed(1)}u`);
+  }
+  if (effectParts.length > 0) {
+    lines.push(effectParts.join(" · "));
+  }
+  hudPanel.textContent = lines.join("\n");
 }
 
 function updatePlayersPanel() {
   const sortedIds = Array.from(playerStatsById.keys()).sort();
-  if (sortedIds.length === 0) {
-    playersPanel.textContent = "Players\nwaiting for snapshot...";
+  if (sortedIds.length <= 1 || flightState.preflightVisible || !flightState.serverConnected) {
+    playersPanel.style.display = "none";
     return;
   }
 
-  const lines = ["Players"];
+  const lines = [`Pilots ${sortedIds.length}`];
   for (let i = 0; i < sortedIds.length; i += 1) {
     const id = sortedIds[i];
     const stats = playerStatsById.get(id);
-    const youLabel = stats.isYou ? " (you)" : "";
-    const effectLabel =
-      stats.effectsSummary && stats.effectsSummary !== "none"
-        ? ` E:${stats.effectsSummary}`
-        : "";
-    lines.push(
-      `${id}${youLabel}  C:${stats.cargo}  S:${stats.score}${effectLabel}`
-    );
+    const youLabel = stats.isYou ? "you" : stats.isPartyMember ? "party" : "";
+    const shipLabel = SHIP_OPTION_MAP[stats.shipId]?.label || stats.shipId;
+    lines.push(`${stats.name} · ${shipLabel}${youLabel ? ` · ${youLabel}` : ""}`);
   }
 
+  playersPanel.style.display = "block";
   playersPanel.textContent = lines.join("\n");
 }
 
@@ -896,6 +1730,97 @@ function sendInputState() {
       keys: inputKeys
     })
   );
+}
+
+function profileSignature(profile) {
+  return `${sanitizeProfileName(profile?.name, "Pilot")}::${normalizeShipId(
+    profile?.shipId
+  )}`;
+}
+
+function sendProfileState(force = false) {
+  localProfile.name = sanitizeProfileName(localProfile.name, "Pilot");
+  localProfile.shipId = normalizeShipId(localProfile.shipId);
+  persistProfile(localProfile);
+
+  const signature = profileSignature(localProfile);
+  if (!force && signature === lastSentProfileSignature) {
+    return;
+  }
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    return;
+  }
+
+  lastSentProfileSignature = signature;
+  socket.send(
+    JSON.stringify({
+      type: "set_profile",
+      profile: {
+        name: localProfile.name,
+        shipId: localProfile.shipId
+      }
+    })
+  );
+}
+
+function syncLocalProfileFromSnapshot(playerState) {
+  const authoritativeName = sanitizeProfileName(playerState?.name, localProfile.name);
+  const authoritativeShipId = normalizeShipId(playerState?.shipId);
+  flightState.playerName = authoritativeName;
+  flightState.shipId = authoritativeShipId;
+  applyShipProfile(ship, authoritativeShipId, authoritativeName, "self");
+
+  if (document.activeElement !== profileNameInput) {
+    localProfile.name = authoritativeName;
+    profileNameInput.value = authoritativeName;
+  }
+
+  localProfile.shipId = authoritativeShipId;
+  if (profileShipSelect.value !== authoritativeShipId) {
+    profileShipSelect.value = authoritativeShipId;
+  }
+
+  persistProfile(localProfile);
+}
+
+function applyPreflightSelection() {
+  localProfile.name = sanitizeProfileName(profileNameInput.value, "Pilot");
+  localProfile.shipId = normalizeShipId(profileShipSelect.value);
+  profileNameInput.value = localProfile.name;
+  profileShipSelect.value = localProfile.shipId;
+  persistProfile(localProfile);
+  applyShipProfile(ship, localProfile.shipId, localProfile.name, "self");
+}
+
+function launchSession() {
+  applyPreflightSelection();
+  pendingDisconnectMessage = "Ready to enter the sector.";
+  launchStatus.textContent = "Connecting to sector...";
+  launchStatus.style.color = "#9bc3e2";
+  launchButton.disabled = true;
+  launchButton.style.opacity = "0.6";
+  launchButton.style.cursor = "progress";
+  clearMovementInputs();
+  allowAutoReconnect = true;
+  connectToServer();
+}
+
+function returnToHangar(message = "Choose your next sortie and reconnect.") {
+  pendingDisconnectMessage = message;
+  allowAutoReconnect = false;
+  clearMovementInputs();
+  if (socket) {
+    const currentSocket = socket;
+    socket = null;
+    if (
+      currentSocket.readyState === WebSocket.OPEN ||
+      currentSocket.readyState === WebSocket.CONNECTING
+    ) {
+      currentSocket.close();
+    }
+  }
+  updateServerStatus(false);
+  showPreflight(pendingDisconnectMessage);
 }
 
 function parseSnapshotPlayerState(snapshotTime, playerState) {
@@ -1003,11 +1928,16 @@ function ensureRemotePlayerState(playerId) {
   scene.add(remoteShip);
 
   remoteState = {
+    playerId,
     ship: remoteShip,
     buffer: [],
     velocity: new THREE.Vector3(0, 0, 0),
     initialized: false,
-    jammed: false
+    jammed: false,
+    playerName: "Pilot",
+    shipId: DEFAULT_SHIP_ID,
+    labelTone: "other",
+    labelSide: stableLabelSide(playerId)
   };
   remotePlayers.set(playerId, remoteState);
   return remoteState;
@@ -1018,6 +1948,7 @@ function applyRemoteShipAppearance(remoteState) {
     ? remoteState.ship.userData.materials
     : [];
   const jammed = Boolean(remoteState.jammed);
+  const isPartyMember = remoteState.labelTone === "party";
   const opacity = jammed ? 0.16 : 1;
 
   for (let i = 0; i < materials.length; i += 1) {
@@ -1028,6 +1959,14 @@ function applyRemoteShipAppearance(remoteState) {
     material.transparent = jammed;
     material.opacity = opacity;
     material.depthWrite = !jammed;
+    if ("emissiveIntensity" in material) {
+      material.emissiveIntensity = isPartyMember ? 0.2 : 0.12;
+    }
+  }
+
+  const nameplate = remoteState.ship.userData.nameplate;
+  if (nameplate?.material) {
+    nameplate.material.opacity = jammed ? 0.34 : 1;
   }
 }
 
@@ -1094,6 +2033,68 @@ function clearAnomalyVisual() {
     anomalyVisual = null;
   }
   anomalyBaseY = 0;
+}
+
+function ensureCometVisual() {
+  if (cometVisual) {
+    return cometVisual;
+  }
+
+  cometVisual = createCometVisual();
+  cometGroup.add(cometVisual);
+  return cometVisual;
+}
+
+function clearCometVisual() {
+  if (!cometVisual) {
+    return;
+  }
+
+  cometVisual.visible = false;
+}
+
+function syncCometFromSnapshot(cometState) {
+  const active = Boolean(cometState?.active);
+  flightState.cometActive = active;
+  flightState.cometRemainingMs = Math.max(
+    0,
+    Number(cometState?.remainingMs) || 0
+  );
+
+  if (!active) {
+    clearCometVisual();
+    return;
+  }
+
+  const headPos = cometState?.headPos || {};
+  const dir = cometState?.dir || {};
+  const visual = ensureCometVisual();
+  cometTargetPosition.set(
+    Number(headPos.x) || 0,
+    Number(headPos.y) || 0,
+    Number(headPos.z) || 0
+  );
+  cometTargetDirection.set(
+    Number(dir.x) || 0,
+    Number(dir.y) || 0,
+    Number(dir.z) || 1
+  );
+  if (cometTargetDirection.lengthSq() <= 1e-6) {
+    cometTargetDirection.set(0, 0, 1);
+  }
+  cometTargetDirection.normalize();
+
+  if (!visual.visible) {
+    visual.position.copy(cometTargetPosition);
+    cometCurrentDirection.copy(cometTargetDirection);
+    cometTargetQuaternion.setFromUnitVectors(
+      COMET_FORWARD_AXIS,
+      cometCurrentDirection
+    );
+    visual.quaternion.copy(cometTargetQuaternion);
+  }
+
+  visual.visible = true;
 }
 
 function syncBonusesFromSnapshot(bonusesById) {
@@ -1203,11 +2204,15 @@ function updateEffectPickupVisuals(nowMs, dt) {
   const visuals = Array.from(effectPickupVisuals.values());
   for (let i = 0; i < visuals.length; i += 1) {
     const visual = visuals[i];
+    const halo = visual.mesh.userData.halo;
     const ring = visual.mesh.userData.ring;
     const core = visual.mesh.userData.core;
     const phase = nowMs * 0.004 + visual.phase;
     visual.mesh.rotation.y += dt * 0.9;
     visual.mesh.position.y = visual.baseY + Math.sin(phase) * 0.2;
+    if (halo?.material) {
+      halo.material.opacity = 0.07 + 0.08 * (0.5 + 0.5 * Math.sin(phase * 0.9));
+    }
     if (ring?.material) {
       ring.material.opacity = 0.26 + 0.22 * (0.5 + 0.5 * Math.sin(phase * 1.2));
     }
@@ -1223,6 +2228,7 @@ function updateBonusVisuals(nowMs, dt) {
   for (let i = 0; i < bonusEntries.length; i += 1) {
     const [bonusId, visual] = bonusEntries[i];
     const isComet = visual.source === "comet";
+    const halo = visual.mesh.userData.halo;
     const bobAmplitude = isComet ? 0.12 : 0.2;
     const bobFrequency = isComet ? 0.0044 : 0.003;
     visual.mesh.rotation.y += visual.spinRate * dt;
@@ -1237,6 +2243,9 @@ function updateBonusVisuals(nowMs, dt) {
       }
       if (ring?.material) {
         ring.material.opacity = 0.42 + 0.2 * Math.sin(nowMs * 0.006 + visual.bobPhase);
+      }
+      if (halo?.material) {
+        halo.material.opacity = 0.1 + 0.08 * (0.5 + 0.5 * Math.sin(nowMs * 0.007));
       }
     }
 
@@ -1254,6 +2263,11 @@ function updateBonusVisuals(nowMs, dt) {
         ? 0.74 + 0.18 * Math.sin(nowMs * 0.01 + visual.bobPhase)
         : 0.45;
       ring.material.color.setHex(pingHighlighted ? 0xfff5b5 : 0xffe9b3);
+    }
+    if (halo?.material && !isComet) {
+      halo.material.opacity = pingHighlighted
+        ? 0.16 + 0.08 * Math.sin(nowMs * 0.01 + visual.bobPhase)
+        : 0.09;
     }
   }
 }
@@ -1311,16 +2325,38 @@ function updateHotspotVisuals(nowMs) {
   for (let i = 0; i < hotspotStates.length; i += 1) {
     const state = hotspotStates[i];
     const mesh = state.mesh;
+    const shell = mesh.userData.shell;
+    const aura = mesh.userData.aura;
     const ring = mesh.userData.ring;
+    const verticalRing = mesh.userData.verticalRing;
     const center = mesh.userData.center;
     const phase = nowMs * 0.0012 + state.pulseSeed;
     const pulse = 0.85 + 0.15 * Math.sin(phase);
     const ttlNorm = Math.min(1, state.ttlMs / 30000);
+    if (shell?.material) {
+      shell.material.opacity = 0.025 + pulse * (0.03 + ttlNorm * 0.03);
+    }
+    if (shell) {
+      shell.scale.setScalar(state.radius);
+    }
+    if (aura?.material) {
+      aura.material.opacity = 0.015 + pulse * (0.02 + ttlNorm * 0.02);
+    }
+    if (aura) {
+      const auraScale = state.radius * (0.94 + pulse * 0.06);
+      aura.scale.setScalar(auraScale);
+    }
     if (ring?.material) {
-      ring.material.opacity = 0.06 + pulse * (0.07 + ttlNorm * 0.05);
+      ring.material.opacity = 0.08 + pulse * (0.08 + ttlNorm * 0.05);
     }
     if (ring) {
-      ring.scale.set(state.radius, state.radius, 1);
+      ring.scale.setScalar(state.radius);
+    }
+    if (verticalRing?.material) {
+      verticalRing.material.opacity = 0.06 + pulse * (0.06 + ttlNorm * 0.04);
+    }
+    if (verticalRing) {
+      verticalRing.scale.setScalar(state.radius);
     }
     if (center?.material) {
       center.material.opacity = 0.25 + pulse * 0.2;
@@ -1328,6 +2364,71 @@ function updateHotspotVisuals(nowMs) {
     if (center) {
       center.position.y = 0.08 + 0.05 * Math.sin(nowMs * 0.002 + state.pulseSeed);
     }
+  }
+}
+
+function updateCometVisual(nowMs, dt) {
+  if (!cometVisual || !cometVisual.visible || !flightState.cometActive) {
+    return;
+  }
+
+  const moveAlpha = 1 - Math.exp(-12 * dt);
+  const rotateAlpha = 1 - Math.exp(-16 * dt);
+  cometVisual.position.lerp(cometTargetPosition, moveAlpha);
+  cometCurrentDirection.lerp(cometTargetDirection, rotateAlpha);
+  if (cometCurrentDirection.lengthSq() <= 1e-6) {
+    cometCurrentDirection.set(0, 0, 1);
+  }
+  cometCurrentDirection.normalize();
+  cometTargetQuaternion.setFromUnitVectors(
+    COMET_FORWARD_AXIS,
+    cometCurrentDirection
+  );
+  cometVisual.quaternion.slerp(cometTargetQuaternion, rotateAlpha);
+
+  const phase = nowMs * 0.012;
+  const core = cometVisual.userData.core;
+  const glow = cometVisual.userData.glow;
+  const innerGlow = cometVisual.userData.innerGlow;
+  const tail = cometVisual.userData.tail;
+  const streak = cometVisual.userData.streak;
+  const light = cometVisual.userData.light;
+  const pulse = 0.5 + 0.5 * Math.sin(phase);
+  const hotPulse = 0.5 + 0.5 * Math.sin(phase * 1.7 + 0.6);
+
+  if (core?.material) {
+    core.material.emissiveIntensity = 2 + 1.1 * pulse;
+  }
+  if (core) {
+    const coreScale = 0.92 + 0.12 * hotPulse;
+    core.scale.setScalar(coreScale);
+  }
+  if (glow?.material) {
+    glow.material.opacity = 0.14 + 0.12 * pulse;
+  }
+  if (glow) {
+    glow.scale.setScalar(0.96 + 0.16 * pulse);
+  }
+  if (innerGlow?.material) {
+    innerGlow.material.opacity = 0.16 + 0.16 * hotPulse;
+  }
+  if (innerGlow) {
+    innerGlow.scale.setScalar(0.92 + 0.2 * hotPulse);
+  }
+  if (tail?.material) {
+    tail.material.opacity = 0.22 + 0.2 * pulse;
+  }
+  if (tail) {
+    tail.scale.set(1, 1, 0.95 + 0.12 * pulse);
+  }
+  if (streak?.material) {
+    streak.material.opacity = 0.24 + 0.2 * hotPulse;
+  }
+  if (streak) {
+    streak.scale.set(1, 1, 0.94 + 0.16 * hotPulse);
+  }
+  if (light) {
+    light.intensity = 1.7 + 1.35 * pulse;
   }
 }
 
@@ -1391,24 +2492,41 @@ function updateMagnetRangeIndicator(nowMs) {
     Number(magnetEffect.data?.pickupRadius) || MAGNET_PICKUP_RADIUS;
   const pulse = 0.7 + 0.3 * Math.sin(nowMs * 0.009);
   const scale = pickupRadius / MAGNET_PICKUP_RADIUS;
+  const shell = magnetRangeIndicator.userData.shell;
+  const aura = magnetRangeIndicator.userData.aura;
   magnetRangeIndicator.visible = true;
   magnetRangeIndicator.scale.setScalar(scale);
-  magnetRangeIndicator.material.opacity = 0.14 + pulse * 0.14;
+  if (shell?.material) {
+    shell.material.opacity = 0.045 + pulse * 0.06;
+  }
+  if (aura?.material) {
+    aura.material.opacity = 0.02 + pulse * 0.03;
+  }
 }
 
 function syncPlayerStatsFromSnapshot(playersById, localPlayerId) {
   const seenIds = new Set();
   const ids = Object.keys(playersById);
+  const localPartyLeaderId =
+    typeof playersById?.[localPlayerId]?.partyLeaderId === "string"
+      ? playersById[localPlayerId].partyLeaderId
+      : null;
   for (let i = 0; i < ids.length; i += 1) {
     const id = ids[i];
     const state = playersById[id] || {};
-    const effects = parseEffects(state.effects);
+    const name = sanitizeProfileName(state.name, `Pilot ${id.toUpperCase()}`);
+    const shipId = normalizeShipId(state.shipId);
     seenIds.add(id);
     playerStatsById.set(id, {
+      name,
+      shipId,
       cargo: Math.max(0, Number(state.cargo) || 0),
       score: Math.max(0, Number(state.score) || 0),
       isYou: id === localPlayerId,
-      effectsSummary: summarizeEffects(effects)
+      isPartyMember:
+        Boolean(localPartyLeaderId) &&
+        typeof state.partyLeaderId === "string" &&
+        state.partyLeaderId === localPartyLeaderId
     });
   }
 
@@ -1422,9 +2540,18 @@ function syncPlayerStatsFromSnapshot(playersById, localPlayerId) {
   }
 }
 
-function syncRemotePlayersFromSnapshot(snapshotTime, playersById, localPlayerId) {
+function syncRemotePlayersFromSnapshot(
+  snapshotTime,
+  playersById,
+  localPlayerId,
+  localPlayerState
+) {
   const seenRemoteIds = new Set();
   const playerIds = Object.keys(playersById);
+  const localPartyLeaderId =
+    typeof localPlayerState?.partyLeaderId === "string"
+      ? localPlayerState.partyLeaderId
+      : null;
 
   for (let i = 0; i < playerIds.length; i += 1) {
     const playerId = playerIds[i];
@@ -1434,13 +2561,31 @@ function syncRemotePlayersFromSnapshot(snapshotTime, playersById, localPlayerId)
 
     seenRemoteIds.add(playerId);
     const remoteState = ensureRemotePlayerState(playerId);
-    const effects = parseEffects(playersById[playerId]?.effects);
+    const remotePlayerState = playersById[playerId] || {};
+    const effects = parseEffects(remotePlayerState.effects);
     remoteState.jammed = hasEffect(effects, "jammer");
+    remoteState.playerName = sanitizeProfileName(
+      remotePlayerState.name,
+      `Pilot ${playerId.toUpperCase()}`
+    );
+    remoteState.shipId = normalizeShipId(remotePlayerState.shipId);
+    remoteState.labelTone =
+      localPartyLeaderId &&
+      typeof remotePlayerState.partyLeaderId === "string" &&
+      remotePlayerState.partyLeaderId === localPartyLeaderId
+        ? "party"
+        : "other";
+    applyShipProfile(
+      remoteState.ship,
+      remoteState.shipId,
+      remoteState.playerName,
+      remoteState.labelTone
+    );
     pushStateToBuffer(
       remoteState.buffer,
       REMOTE_BUFFER_SIZE,
       snapshotTime,
-      playersById[playerId]
+      remotePlayerState
     );
   }
 
@@ -1506,6 +2651,7 @@ function applyRemotePlayersInterpolation(nowMs, dt) {
       remoteState.velocity.copy(remoteInterpolationVelocity);
       remoteState.ship.visible = true;
       remoteState.initialized = true;
+      updateRemoteNameplatePlacement(remoteState);
       continue;
     }
 
@@ -1516,12 +2662,14 @@ function applyRemotePlayersInterpolation(nowMs, dt) {
       remoteState.ship.position.lerp(remoteInterpolationPosition, catchupPos);
       remoteState.ship.quaternion.slerp(remoteInterpolationQuaternion, catchupRot);
       remoteState.velocity.lerp(remoteInterpolationVelocity, catchupVel);
+      updateRemoteNameplatePlacement(remoteState);
       continue;
     }
 
     remoteState.ship.position.copy(remoteInterpolationPosition);
     remoteState.ship.quaternion.copy(remoteInterpolationQuaternion);
     remoteState.velocity.copy(remoteInterpolationVelocity);
+    updateRemoteNameplatePlacement(remoteState);
   }
 }
 
@@ -1555,10 +2703,18 @@ function recomputeInputState() {
 }
 
 function connectToServer() {
-  socket = new WebSocket("ws://localhost:8081");
+  if (
+    socket &&
+    (socket.readyState === WebSocket.OPEN ||
+      socket.readyState === WebSocket.CONNECTING)
+  ) {
+    return;
+  }
+  socket = new WebSocket(resolveWebSocketUrl());
 
   socket.addEventListener("open", () => {
     updateServerStatus(true);
+    lastSentProfileSignature = "";
     snapshotBuffer.length = 0;
     clearRemotePlayers();
     clearPlayerStats();
@@ -1566,10 +2722,11 @@ function connectToServer() {
     clearEffectPickupVisuals();
     clearHotspotVisuals();
     clearAnomalyVisual();
+    clearCometVisual();
     flightState.partyCode = null;
     flightState.partyRole = "solo";
     flightState.partyLeaderId = null;
-    flightState.partyStatusText = "Connected. Create a code or join a friend.";
+    flightState.partyStatusText = "Create or join a party.";
     flightState.partyStatusTone = "neutral";
     flightState.cometActive = false;
     flightState.cometRemainingMs = 0;
@@ -1577,6 +2734,8 @@ function connectToServer() {
     flightState.anomalyTtlMs = 0;
     flightState.activeEffects = [];
     flightState.pingTargetBonusIds = new Set();
+    hidePreflight();
+    dismissControlsHintLater();
     updatePartyPanel();
     sendInputState();
   });
@@ -1591,6 +2750,15 @@ function connectToServer() {
 
     if (message.type === "welcome") {
       flightState.playerId = message.playerId || null;
+      if (
+        message.profile &&
+        typeof message.profile === "object" &&
+        localProfile.name === "Pilot" &&
+        localProfile.shipId === DEFAULT_SHIP_ID
+      ) {
+        syncLocalProfileFromSnapshot(message.profile);
+      }
+      sendProfileState(true);
       updatePartyPanel();
       return;
     }
@@ -1642,20 +2810,18 @@ function connectToServer() {
       syncEffectPickupsFromSnapshot(message.effectPickups || {});
       syncHotspotsFromSnapshot(message.hotspots || {});
       syncAnomalyFromSnapshot(message.anomaly || {});
-      const cometState = message.comet || {};
-      flightState.cometActive = Boolean(cometState.active);
-      flightState.cometRemainingMs = Math.max(
-        0,
-        Number(cometState.remainingMs) || 0
-      );
+      syncCometFromSnapshot(message.comet || {});
       syncPlayerStatsFromSnapshot(players, flightState.playerId);
       const myPlayer = players[flightState.playerId];
       if (!myPlayer) {
         return;
       }
 
+      syncLocalProfileFromSnapshot(myPlayer);
       flightState.cargo = Math.max(0, Number(myPlayer.cargo) || 0);
       flightState.score = Math.max(0, Number(myPlayer.score) || 0);
+      flightState.partyLeaderId =
+        typeof myPlayer.partyLeaderId === "string" ? myPlayer.partyLeaderId : null;
       const effects = parseEffects(myPlayer.effects);
       flightState.activeEffects = effects;
       const pingEffect = effects.find((effect) => effect.type === "ping") || null;
@@ -1669,12 +2835,19 @@ function connectToServer() {
         ? parsedSnapshotTime
         : Date.now();
       pushStateToBuffer(snapshotBuffer, SNAPSHOT_BUFFER_SIZE, snapshotTime, myPlayer);
-      syncRemotePlayersFromSnapshot(snapshotTime, players, flightState.playerId);
+      syncRemotePlayersFromSnapshot(
+        snapshotTime,
+        players,
+        flightState.playerId,
+        myPlayer
+      );
     }
   });
 
   socket.addEventListener("close", () => {
     updateServerStatus(false);
+    lastSentProfileSignature = "";
+    socket = null;
     snapshotBuffer.length = 0;
     clearRemotePlayers();
     clearPlayerStats();
@@ -1682,6 +2855,7 @@ function connectToServer() {
     clearEffectPickupVisuals();
     clearHotspotVisuals();
     clearAnomalyVisual();
+    clearCometVisual();
     flightState.partyCode = null;
     flightState.partyRole = "solo";
     flightState.partyLeaderId = null;
@@ -1694,20 +2868,34 @@ function connectToServer() {
     flightState.activeEffects = [];
     flightState.pingTargetBonusIds = new Set();
     updatePartyPanel();
-    window.setTimeout(connectToServer, 1500);
+    if (allowAutoReconnect) {
+      window.setTimeout(connectToServer, 1500);
+      return;
+    }
+    showPreflight(pendingDisconnectMessage);
   });
 
   socket.addEventListener("error", () => {
     updateServerStatus(false);
-    flightState.partyStatusText = "Connection error. Retrying...";
+    lastSentProfileSignature = "";
+    if (flightState.preflightVisible) {
+      allowAutoReconnect = false;
+    }
+    flightState.partyStatusText = "Connection error.";
     flightState.partyStatusTone = "error";
+    launchStatus.textContent = "Connection failed. Check server and launch again.";
+    launchStatus.style.color = "#ffb6b6";
     updatePartyPanel();
   });
 }
 
 function isTextInputFocused() {
   const activeElement = document.activeElement;
-  return activeElement === joinPartyInput;
+  return (
+    activeElement === joinPartyInput ||
+    activeElement === profileNameInput ||
+    activeElement === profileShipSelect
+  );
 }
 
 function sendPartyCreate() {
@@ -1718,7 +2906,7 @@ function sendPartyCreate() {
     return;
   }
 
-  flightState.partyStatusText = "Creating party code...";
+  flightState.partyStatusText = "Creating code...";
   flightState.partyStatusTone = "neutral";
   updatePartyPanel();
   socket.send(JSON.stringify({ type: "party_create" }));
@@ -1778,6 +2966,48 @@ joinPartyInput.addEventListener("keydown", (event) => {
   }
 });
 
+profileNameInput.addEventListener("focus", () => {
+  clearMovementInputs();
+});
+
+profileNameInput.addEventListener("input", () => {
+  profileNameInput.value = sanitizeProfileNameDraft(profileNameInput.value);
+  localProfile.name = profileNameInput.value;
+  persistProfile(localProfile);
+  applyShipProfile(ship, normalizeShipId(profileShipSelect.value), localProfile.name, "self");
+});
+
+profileNameInput.addEventListener("blur", () => {
+  applyPreflightSelection();
+});
+
+profileNameInput.addEventListener("keydown", (event) => {
+  event.stopPropagation();
+  if (event.key === "Enter") {
+    event.preventDefault();
+    profileNameInput.blur();
+  }
+});
+
+profileShipSelect.addEventListener("focus", () => {
+  clearMovementInputs();
+});
+
+profileShipSelect.addEventListener("change", () => {
+  localProfile.shipId = normalizeShipId(profileShipSelect.value);
+  profileShipSelect.value = localProfile.shipId;
+  persistProfile(localProfile);
+  applyShipProfile(ship, localProfile.shipId, localProfile.name, "self");
+});
+
+launchButton.addEventListener("click", () => {
+  launchSession();
+});
+
+hangarButton.addEventListener("click", () => {
+  returnToHangar("Choose your pilot and relaunch when ready.");
+});
+
 updatePartyPanel();
 
 window.addEventListener("keydown", (event) => {
@@ -1835,7 +3065,8 @@ window.addEventListener("blur", () => {
   }
 });
 
-connectToServer();
+showPreflight();
+applyPreflightSelection();
 
 const clock = new THREE.Clock();
 
@@ -1853,16 +3084,18 @@ function animate() {
   cameraLookTarget.copy(ship.position).addScaledVector(forwardVector, 4);
   camera.lookAt(cameraLookTarget);
 
-  station.rotation.y += 0.0026 * dt * 60;
-  stationRing.rotation.z += 0.0016 * dt * 60;
+  stationBeacon.scale.setScalar(0.96 + 0.04 * Math.sin(nowMs * 0.004));
+  stationGlow.material.opacity = 0.05 + 0.03 * (0.5 + 0.5 * Math.sin(nowMs * 0.0032));
   depositZone.material.opacity = 0.26 + 0.12 * Math.sin(nowMs * 0.004);
   updateBonusVisuals(nowMs, dt);
   updateEffectPickupVisuals(nowMs, dt);
   updateHotspotVisuals(nowMs);
   updateAnomalyVisual(nowMs);
+  updateCometVisual(nowMs, dt);
   updateMagnetRangeIndicator(nowMs);
 
   updateStarLayers(camera.position);
+  updateNearFieldStars(dt);
   updateHomeMarker();
   updateHud();
   updatePlayersPanel();

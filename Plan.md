@@ -115,6 +115,9 @@ npm run build
 ```
 
 ## M10. Party-код + полировка вертикального среза
+**Execution note**
+- Для узких диффов и стабильной приёмки M10 допускается выполнять двумя подпунктами: `M10a` (party-code join/spawn near friend) и `M10b` (final MVP polish + acceptance pass).
+
 **Acceptance criteria**
 - Игрок может войти по party-коду и заспавниться рядом с лидером/другом.
 - Полный цикл работает: spawn → fly → collect → return → deposit.
