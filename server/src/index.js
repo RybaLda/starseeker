@@ -39,6 +39,14 @@ const BONUS_NEAR_STATION_MIN_ACTIVE = 2;
 const BONUS_APPROACH_HALF_WIDTH = 1.6;
 const BONUS_APPROACH_MIN_Z = 4;
 const BONUS_APPROACH_MAX_Z = 16;
+const COMET_EVENT_INITIAL_DELAY_MS = 12000;
+const COMET_EVENT_INTERVAL_MS = 45000;
+const COMET_EVENT_ACTIVE_MS = 6500;
+const COMET_TRAIL_BONUS_COUNT = 18;
+const COMET_TRAIL_POINT_INTERVAL_MS = 300;
+const COMET_TRAIL_STEP_UNITS = 2.8;
+const COMET_BONUS_TTL_MS = 32000;
+const COMET_BONUS_VALUE = 1;
 const BONUS_SEED_NEAR_STATION = [
   { x: 0, y: 1.3, z: 9.4 },
   { x: -4.8, y: 1.5, z: 7.3 },
@@ -77,6 +85,16 @@ let playerCounter = 0;
 let lastTickAt = Date.now();
 let nextBonusSpawnAt = lastTickAt + BONUS_SPAWN_INTERVAL_MS;
 let nextHotspotMigrationAt = lastTickAt + HOTSPOT_MIGRATION_INTERVAL_MS;
+const cometState = {
+  active: false,
+  startedAt: 0,
+  endsAt: 0,
+  nextAt: lastTickAt + COMET_EVENT_INITIAL_DELAY_MS,
+  trailOrigin: { x: 0, y: 1.2, z: 0 },
+  trailDir: { x: 0, y: 0, z: -1 },
+  trailSpawnIndex: 0,
+  lastTrailSpawnAt: 0
+};
 
 console.log(`[server] WebSocket server is running on ws://localhost:${PORT}`);
 
@@ -146,7 +164,8 @@ function resetHotspots() {
   }
 }
 
-function createBonusRecord(position, source, hotspotId, nowMs) {
+function createBonusRecord(position, source, hotspotId, nowMs, options = {}) {
+  const drift = options.drift || randomDriftVector();
   bonusCounter += 1;
   const id = `b${bonusCounter}`;
   bonuses[id] = {
@@ -156,13 +175,21 @@ function createBonusRecord(position, source, hotspotId, nowMs) {
       y: position.y,
       z: position.z
     },
-    value: BONUS_VALUE,
+    value: Number(options.value) || BONUS_VALUE,
     active: true,
-    drift: randomDriftVector(),
+    drift: {
+      x: Number(drift.x) || 0,
+      y: Number(drift.y) || 0,
+      z: Number(drift.z) || 0
+    },
     source,
     hotspotId: hotspotId || null,
     pickedAt: null,
-    spawnedAt: nowMs
+    spawnedAt: nowMs,
+    expiresAt:
+      Number.isFinite(options.expiresAt) && options.expiresAt > 0
+        ? options.expiresAt
+        : null
   };
   return bonuses[id];
 }
@@ -251,6 +278,85 @@ function hasApproachCorridorBonus() {
 function spawnHotspotBonus(hotspot, nowMs) {
   const point = randomPointInHotspot(hotspot);
   createBonusRecord(point, "hotspot", hotspot.id, nowMs);
+}
+
+function createCometTrajectory() {
+  const origin = {
+    x: randomInRange(-0.8, 0.8),
+    y: randomInRange(1.05, 1.65),
+    z: randomInRange(22, 30)
+  };
+  const rawDir = {
+    x: randomInRange(-0.02, 0.02),
+    y: randomInRange(-0.03, 0.03),
+    z: -1
+  };
+  const length = Math.hypot(rawDir.x, rawDir.y, rawDir.z) || 1;
+  return {
+    origin,
+    dir: {
+      x: rawDir.x / length,
+      y: rawDir.y / length,
+      z: rawDir.z / length
+    }
+  };
+}
+
+function startCometEvent(nowMs) {
+  const trajectory = createCometTrajectory();
+  cometState.active = true;
+  cometState.startedAt = nowMs;
+  cometState.endsAt = nowMs + COMET_EVENT_ACTIVE_MS;
+  cometState.nextAt = nowMs + COMET_EVENT_INTERVAL_MS;
+  cometState.trailOrigin = trajectory.origin;
+  cometState.trailDir = trajectory.dir;
+  cometState.trailSpawnIndex = 0;
+  cometState.lastTrailSpawnAt = nowMs - COMET_TRAIL_POINT_INTERVAL_MS;
+  console.log("[server] comet event started");
+}
+
+function spawnCometTrailBonus(nowMs, index) {
+  const distance = index * COMET_TRAIL_STEP_UNITS;
+  const position = {
+    x: cometState.trailOrigin.x + cometState.trailDir.x * distance,
+    y: clamp(
+      cometState.trailOrigin.y + cometState.trailDir.y * distance,
+      BONUS_MIN_Y,
+      BONUS_MAX_Y
+    ),
+    z: cometState.trailOrigin.z + cometState.trailDir.z * distance
+  };
+  createBonusRecord(position, "comet", null, nowMs, {
+    value: COMET_BONUS_VALUE,
+    drift: { x: 0, y: 0, z: 0 },
+    expiresAt: nowMs + COMET_BONUS_TTL_MS
+  });
+}
+
+function updateCometEvent(nowMs) {
+  if (!cometState.active && nowMs >= cometState.nextAt) {
+    startCometEvent(nowMs);
+  }
+
+  if (!cometState.active) {
+    return;
+  }
+
+  while (
+    cometState.trailSpawnIndex < COMET_TRAIL_BONUS_COUNT &&
+    nowMs >= cometState.lastTrailSpawnAt + COMET_TRAIL_POINT_INTERVAL_MS
+  ) {
+    cometState.lastTrailSpawnAt += COMET_TRAIL_POINT_INTERVAL_MS;
+    spawnCometTrailBonus(
+      cometState.lastTrailSpawnAt,
+      cometState.trailSpawnIndex
+    );
+    cometState.trailSpawnIndex += 1;
+  }
+
+  if (nowMs >= cometState.endsAt) {
+    cometState.active = false;
+  }
 }
 
 function seedBonuses(nowMs) {
@@ -356,6 +462,11 @@ function cleanupInactiveBonuses(nowMs) {
   for (let i = 0; i < bonusIds.length; i += 1) {
     const id = bonusIds[i];
     const bonus = bonuses[id];
+    if (bonus.active && bonus.expiresAt != null && nowMs >= bonus.expiresAt) {
+      delete bonuses[id];
+      continue;
+    }
+
     if (bonus.active) {
       continue;
     }
@@ -647,10 +758,19 @@ function buildHotspotsSnapshot(nowMs) {
   return snapshotHotspots;
 }
 
+function buildCometSnapshot(nowMs) {
+  return {
+    active: cometState.active,
+    remainingMs: cometState.active ? Math.max(0, cometState.endsAt - nowMs) : 0,
+    nextAt: cometState.nextAt
+  };
+}
+
 function broadcastSnapshots(serverTimeMs) {
   const snapshotPlayers = buildSnapshot();
   const snapshotBonuses = buildBonusesSnapshot();
   const snapshotHotspots = buildHotspotsSnapshot(serverTimeMs);
+  const snapshotComet = buildCometSnapshot(serverTimeMs);
   const playerIds = Object.keys(players);
 
   for (let i = 0; i < playerIds.length; i += 1) {
@@ -667,7 +787,8 @@ function broadcastSnapshots(serverTimeMs) {
         you: playerId,
         players: snapshotPlayers,
         bonuses: snapshotBonuses,
-        hotspots: snapshotHotspots
+        hotspots: snapshotHotspots,
+        comet: snapshotComet
       })
     );
   }
@@ -680,6 +801,7 @@ function tickSimulation() {
 
   maybeMigrateHotspots(now);
   maybeSpawnBonuses(now);
+  updateCometEvent(now);
   updateBonusDrift(dt);
   cleanupInactiveBonuses(now);
 

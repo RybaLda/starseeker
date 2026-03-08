@@ -206,30 +206,35 @@ scene.add(bonusGroup);
 const hotspotGroup = new THREE.Group();
 scene.add(hotspotGroup);
 
-function createBonusMesh() {
+function createBonusMesh(source = "ambient") {
+  const isComet = source === "comet";
   const bonusMesh = new THREE.Group();
 
   const bonusCore = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.36, 0),
+    new THREE.OctahedronGeometry(isComet ? 0.43 : 0.36, 0),
     new THREE.MeshStandardMaterial({
-      color: 0xf4cb6a,
-      emissive: 0x392706,
-      emissiveIntensity: 0.6,
+      color: isComet ? 0x7abfff : 0xf4cb6a,
+      emissive: isComet ? 0x0e2e58 : 0x392706,
+      emissiveIntensity: isComet ? 0.75 : 0.6,
       flatShading: true
     })
   );
   bonusMesh.add(bonusCore);
 
   const bonusRing = new THREE.Mesh(
-    new THREE.TorusGeometry(0.52, 0.045, 8, 18),
+    new THREE.TorusGeometry(isComet ? 0.62 : 0.52, isComet ? 0.052 : 0.045, 8, 18),
     new THREE.MeshBasicMaterial({
-      color: 0xffe9b3,
+      color: isComet ? 0xb5e6ff : 0xffe9b3,
       transparent: true,
-      opacity: 0.45
+      opacity: isComet ? 0.58 : 0.45
     })
   );
   bonusRing.rotation.x = Math.PI / 2;
   bonusMesh.add(bonusRing);
+
+  bonusMesh.userData.source = source;
+  bonusMesh.userData.core = bonusCore;
+  bonusMesh.userData.ring = bonusRing;
 
   return bonusMesh;
 }
@@ -414,7 +419,9 @@ const flightState = {
   cargo: 0,
   score: 0,
   serverConnected: false,
-  playerId: null
+  playerId: null,
+  cometActive: false,
+  cometRemainingMs: 0
 };
 const playerStatsById = new Map();
 
@@ -483,6 +490,11 @@ function updateHud() {
     `Score: ${flightState.score}`,
     `Pitch: ${pitchDeg.toFixed(1)} deg`,
     `Roll: ${rollDeg.toFixed(1)} deg`,
+    `Comet: ${
+      flightState.cometActive
+        ? `active (${Math.ceil(flightState.cometRemainingMs / 1000)}s)`
+        : "idle"
+    }`,
     `Server: ${serverStatus}`
   ].join("\n");
 }
@@ -758,13 +770,15 @@ function syncBonusesFromSnapshot(bonusesById) {
 
     let bonusVisual = bonusVisuals.get(bonusId);
     if (!bonusVisual) {
-      const mesh = createBonusMesh();
+      const source = bonusState.source || "ambient";
+      const mesh = createBonusMesh(source);
       bonusGroup.add(mesh);
       bonusVisual = {
         mesh,
+        source,
         baseY: y,
         bobPhase: Math.random() * Math.PI * 2,
-        spinRate: 0.8 + Math.random() * 0.7
+        spinRate: source === "comet" ? 1.9 : 0.8 + Math.random() * 0.7
       };
       bonusVisuals.set(bonusId, bonusVisual);
     }
@@ -791,9 +805,23 @@ function updateBonusVisuals(nowMs, dt) {
   const visuals = Array.from(bonusVisuals.values());
   for (let i = 0; i < visuals.length; i += 1) {
     const visual = visuals[i];
+    const isComet = visual.source === "comet";
+    const bobAmplitude = isComet ? 0.12 : 0.2;
+    const bobFrequency = isComet ? 0.0044 : 0.003;
     visual.mesh.rotation.y += visual.spinRate * dt;
     visual.mesh.position.y =
-      visual.baseY + Math.sin(nowMs * 0.003 + visual.bobPhase) * 0.2;
+      visual.baseY + Math.sin(nowMs * bobFrequency + visual.bobPhase) * bobAmplitude;
+
+    if (isComet) {
+      const core = visual.mesh.userData.core;
+      const ring = visual.mesh.userData.ring;
+      if (core?.material) {
+        core.material.emissiveIntensity = 0.68 + 0.2 * Math.sin(nowMs * 0.008);
+      }
+      if (ring?.material) {
+        ring.material.opacity = 0.42 + 0.2 * Math.sin(nowMs * 0.006 + visual.bobPhase);
+      }
+    }
   }
 }
 
@@ -1032,6 +1060,8 @@ function connectToServer() {
     clearPlayerStats();
     clearBonusVisuals();
     clearHotspotVisuals();
+    flightState.cometActive = false;
+    flightState.cometRemainingMs = 0;
     sendInputState();
   });
 
@@ -1056,6 +1086,12 @@ function connectToServer() {
       const players = message.players || {};
       syncBonusesFromSnapshot(message.bonuses || {});
       syncHotspotsFromSnapshot(message.hotspots || {});
+      const cometState = message.comet || {};
+      flightState.cometActive = Boolean(cometState.active);
+      flightState.cometRemainingMs = Math.max(
+        0,
+        Number(cometState.remainingMs) || 0
+      );
       syncPlayerStatsFromSnapshot(players, flightState.playerId);
       const myPlayer = players[flightState.playerId];
       if (!myPlayer) {
@@ -1081,6 +1117,8 @@ function connectToServer() {
     clearPlayerStats();
     clearBonusVisuals();
     clearHotspotVisuals();
+    flightState.cometActive = false;
+    flightState.cometRemainingMs = 0;
     window.setTimeout(connectToServer, 1500);
   });
 
