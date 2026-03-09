@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: starseeker
+    env: node
+    rootDir: .
+    buildCommand: npm install && npm run build
+    startCommand: npm run start
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: 20

@@ -12,7 +12,19 @@
   - статичный сферический starfield без ложного вращения мира;
   - объёмные hotspot-сферы и 3D-спавн бонусов/событий по всему сектору;
   - видимый 3D flyby кометы с рандомной прямой или дуговой траекторией;
-  - расширенный радиус мира для интернет-релиза.
+  - расширенный радиус мира и cell-based симуляцию для интернет-релиза;
+  - динамический spawn budget, который масштабируется от числа активных игроков;
+  - interest-based snapshots, чтобы дальний мир не рендерился и не рассылался целиком;
+  - процедурные астероиды, server-authoritative выстрелы и добычу ресурсов из астероидов;
+  - компактные status bars для эффектов и событий мира;
+  - секторный scanner для базовой 3D-навигации по дому, hotspots, anomaly и другим пилотам;
+  - post-release combat contour: authoritative collisions, hull, respawn и реальное расходование `Shield`;
+  - глобальный публичный мир по умолчанию + опциональные private rooms по invite-code;
+  - сворачиваемая `Crew`-панель, которая не висит постоянно поверх обзора;
+  - server-side persistent profile с `profileId`, XP, уровнями, title bands, mission chains и статистикой;
+  - multiple discoverable bases, выбор `home base` и teleport между уже открытыми базами;
+  - компактную `Career`-панель с разделами `Profile / Contracts / Bases`;
+  - тихий аудиослой: ambient music с crossfade и процедурные SFX для UI / blaster / pickup.
 - Ниже журнал ведётся по майлстоунам: временные debug-решения из ранних этапов помечены как исторические и заменены более поздними шагами.
 
 ## Журнал решений
@@ -167,7 +179,7 @@
   - добавлен простой контролируемый world-boundary для drift (без сложной физики).
 - Добавлены `hotspots`:
   - минимум 3 зоны (`id`, `pos`, `radius`, `ttlMs`);
-  - зоны мигрируют по таймеру (`HOTSPOT_MIGRATION_INTERVAL_MS`);
+  - в базовой версии зоны мигрировали общим таймером; в актуальном release-state это заменено независимым lifecycle;
   - рядом с hotspot спавн происходит чаще (дополнительная попытка спавна на каждый hotspot).
 - Сервер authoritative по `spawn/update/pickup`:
   - сервер генерирует бонусы и двигает их;
@@ -214,10 +226,23 @@
 - На клиенте:
   - добавлен простой low-poly визуал anomaly-зоны;
   - добавлены HUD-статусы `Anomaly` и `Effect`.
-- Валидация M8b пройдена:
-  - `npm run dev` ✅
-  - ручная проверка по чеклисту M8b (см. раздел ниже)
-  - `npm run build` ✅
+
+### 2026-03-08 — Post-release: public world + private rooms
+- Room-infrastructure сохранена, но semantics изменены:
+  - по умолчанию все новые игроки попадают в один `public` world;
+  - дополнительные комнаты создаются только явным действием игрока.
+- Добавлены private rooms по invite-code:
+  - `Create private` создаёт отдельную комнату;
+  - `Join room` переносит игрока в неё;
+  - `Public` возвращает игрока в общий мир.
+  - `Copy` копирует текущий room code кнопкой, без ручного выделения строки.
+- `party join` остаётся рабочим:
+  - если лидер в `public`, follower присоединяется в общем мире;
+  - если лидер в private room, follower переносится туда и спавнится рядом.
+- Crew UI больше не висит постоянно:
+  - панель сворачивается;
+  - открывается по клику как выпадающее окно;
+  - party и room controls живут в одном компактном блоке.
 
 ### 2026-03-08 — M9 Эффекты MVP (5 шт.) завершён
 - На сервере внедрена единая authoritative-система временных эффектов:
@@ -317,8 +342,9 @@
   - party-member выделен цветом, остальные остаются нейтральными.
 - Starfield переведён на сферические слои вокруг камеры, hotspot-зоны стали объёмными сферами.
 - Мир расширен для релизного теста:
-  - `BONUS_WORLD_RADIUS = 260`;
-  - `HOTSPOT_MAX_CENTER_DISTANCE = 180`;
+  - ранний release-pass увеличил радиус мира и вынес hotspots глубже от базы;
+  - в актуальном build это уже заменено большим world-radius с cell-based симуляцией;
+  - дальние hotspot-зоны вынесены глубже в мир;
   - `DEFAULT_PICKUP_RADIUS = 1.5`;
   - `MAGNET_PICKUP_RADIUS = 5.25`.
 - Для чистого обзора:
@@ -326,6 +352,171 @@
   - имя и корабль выбираются до подключения к серверу;
   - смена имени/корабля теперь только через `Rejoin`;
   - HUD и список игроков стали компактнее и не занимают центр экрана.
+
+### 2026-03-08 — Release audit и финальная доводка public build
+- Проведён повторный аудит текущего репозитория перед новым релизным проходом:
+  - уже реализованные profile / ship selection / ws routing / comet / 3D-space / party flow не переписывались;
+  - доработки внесены только в слабые места release-версии.
+- Серверный spawn переведён с фиксированного глобального cap на динамический budget:
+  - базовый объём мира сохранён для одного пилота;
+  - при росте онлайна budget активного лута и минимальная плотность hotspot-лута растут постепенно;
+  - при падении онлайна мир разрежается естественно через TTL.
+- Распределение мира стало аккуратнее:
+  - ambient bonuses и special pickups стараются не пересекаться с hotspot-сферами;
+  - hotspot-центры теперь разводятся по минимальной дистанции и не скучиваются.
+- Lifetime обычного и hotspot-лута приведён ближе к release-диапазону `2–5 min`, при этом turnover hotspots сохранён через миграцию и stale-cleanup.
+- На клиенте добавлены компактные визуальные подсказки без перегруза:
+  - status bars для активных эффектов, `Comet`, `Anomaly` и таймера следующего сдвига hotspots;
+  - scanner, который показывает `HOME`, hotspots, anomaly и других пилотов в локальной 3D-ориентации.
+
+### 2026-03-08 — Post-release combat contour и реальное Shield consumption
+- Добавлен server-authoritative боевой слой без переписывания core movement:
+  - ship-vs-ship collisions;
+  - impact со станцией при слишком жёстком входе в её ядро;
+  - hull (`MAX_HULL = 100`) и respawn с короткой защитой после возрождения.
+- `Shield` больше не только декоративный state:
+  - active shield теперь тратит `charges` при столкновениях;
+  - после исчерпания зарядов эффект снимается;
+  - если щита нет, урон уходит в `hull`.
+- При разрушении корабль authoritative respawn-ится:
+  - cargo теряется;
+  - score сохраняется;
+  - если игрок состоит в party как follower, respawn старается вернуть его рядом с лидером.
+- Клиент обновлён без тяжёлого UI:
+  - HUD показывает `Hull`, `Shield charges` и `Respawn safe`;
+  - `Shield` в status bars отображается с актуальным числом зарядов;
+  - добавлена лёгкая screen-flash обратная связь на impact/respawn.
+
+### 2026-03-08 — Hotspots переведены на независимый жизненный цикл
+- Hotspots больше не живут одним общим таймером.
+- Каждая зона теперь имеет:
+  - собственный `durationMs`;
+  - собственный `ttlMs`;
+  - независимый момент исчезновения.
+- Число активных hotspot-зон стало плавающим:
+  - сервер держит целевой диапазон;
+  - периодически рероллит target count;
+  - фактическое количество меняется со временем, а не остаётся постоянным.
+- География hotspots стала дальше от базы:
+  - зоны появляются не ближе `260u` от станции;
+  - могут возникать в случайных местах по всему объёму мира;
+  - сохраняется минимальная дистанция между зонами, чтобы они не скучивались.
+- Клиентский status bar `Hotspot turnover` теперь показывает ближайшую по времени смену одной из зон, а не общий глобальный цикл.
+
+### 2026-03-09 — Post-release: big world cells, asteroid mining и interest culling
+- Мир расширен до дальнего радиуса:
+  - `BONUS_WORLD_RADIUS = 2400`;
+  - генерация и симуляция теперь опираются на невидимую сетку ячеек (`SPACE_CELL_SIZE = 240`);
+  - активируются только ячейки около игроков и базы, а пустые старые ячейки очищаются по keepalive.
+- Равномерность мира больше не держится на одном "центральном" кластере:
+  - каждая активная ячейка получает собственный target на ambient bonuses и asteroids;
+  - hotspots, anomaly, comet и effect pickups остаются server-authoritative, но распределяются внутри большого 3D-объёма;
+  - hotspots продолжают держаться далеко от базы и не скучиваются слишком близко друг к другу.
+- Snapshot-система переведена на interest-based выдачу:
+  - клиент получает только nearby `players`, `bonuses`, `resources`, `asteroids`, `projectiles`, `hotspots`, `effectPickups`;
+  - comet/anomaly отдаются только если реально находятся в радиусе наблюдения игрока.
+- Добавлен новый loop для астероидов:
+  - в активных ячейках спавнятся астероиды случайной формы, размера, дрейфа и вращения;
+  - клиент может стрелять (`F` или левый клик), сервер authoritative считает projectile flight и попадания;
+  - уничтоженный астероид даёт persistent resource drops (`ore`) и иногда `effect` ресурс;
+  - resource echo queue иногда создаёт отложенный вторичный спавн в мире после разрушения астероида;
+  - одновременно активных ресурсов ограничено бюджетом, чтобы мир не заспамливался.
+- Визуально для читаемости:
+  - астероиды и ресурсы получили мягкий halo;
+  - разрушение астероида сопровождается короткой минималистичной вспышкой.
+
+### 2026-03-09 — Ребаланс большого мира и ресурсной экономики
+- Астероиды больше не переполняют домашнюю зону:
+  - у ячеек рядом со станцией действует safe radius, в котором asteroid target почти обнулён;
+  - общий asteroid budget снижен и теперь зависит от числа активных ячеек и игроков, а не только от жёсткого cap;
+  - астероиды из давно неактивных ячеек удаляются, чтобы бюджет освобождался для новых дальних областей.
+- В результате дальние активные ячейки снова получают астероиды, когда игрок уходит от базы, а локальное пространство вокруг станции не забивается камнями.
+- Hotspots теперь поддерживают не только bonus floor, но и resource floor:
+  - внутри актуальных hotspot-зон появляются `ore` ресурсы;
+  - их число держится на минимально полезном уровне и может слегка пополняться поверх floor;
+  - это делает hotspot не только зоной drift-loot, но и зоной стабильной ресурсной добычи.
+- Кометный след стал полезнее для маршрута сбора:
+  - trail-бонусы живут случайные `1–3 min`, а не несколько десятков секунд;
+  - теперь есть время увидеть след, долететь до него и реально собрать его в cargo.
+
+### 2026-03-09 — Persistent progression, contracts и сеть баз
+- На сервере добавлен устойчивый профиль пилота с сохранением в `server/data/profiles.json`:
+  - `profileId`
+  - `name`
+  - `shipId`
+  - `xp`
+  - `level`
+  - `title`
+  - `badgeTier`
+  - `discoveredBases`
+  - `homeBaseId`
+  - базовая статистика (`asteroidsDestroyed`, `lootCollected`, `missionsCompleted`, `basesDiscovered`, `cargoDeposited`, `teleportsUsed`, `homeBaseChanges`)
+- Клиент теперь отправляет `profileId` в `set_profile`, поэтому имя, корабль и прогресс переживают перезаход.
+- Добавлена XP/level система:
+  - максимальный уровень `50`;
+  - функция роста XP — `xpRequiredForLevel(level) = round(60 + level * 18 + level^1.45 * 10)`;
+  - основной XP приходит из контрактов;
+  - за уничтожение астероида даётся малый пассивный XP (`ASTEROID_DESTROY_XP = 6`).
+- Добавлены title bands:
+  - `1–5 Dock Cadet`
+  - `6–10 Sector Scout`
+  - `11–15 Void Ranger`
+  - `16–20 Drift Hunter`
+  - `21–25 Nebula Runner`
+  - `26–30 Stellar Corsair`
+  - `31–35 Orbit Marshal`
+  - `36–40 Nova Commander`
+  - `41–45 Eclipse Warden`
+  - `46–49 Celestial Admiral`
+  - `50 Starseeker Prime`
+- Над кораблями добавлен компактный rank badge:
+  - рядом с именем показывается уровень;
+  - цвет badge зависит от текущего title band;
+  - локальный корабль по-прежнему не перекрывается собственной плашкой.
+- Добавлена первая устойчивая система sequential contracts:
+  - `Salvage Contracts` (`lootCollected`)
+  - `Depot Contracts` (`cargoDeposited`)
+  - `Excavation Contracts` (`asteroidsDestroyed`)
+  - `Exploration Tasks` (`basesDiscovered`, `homeBaseChanges`, `teleportsUsed`)
+- Каждая цепочка открывает следующий шаг только после выполнения текущего.
+- Добавлены frontier bases:
+  - `Solara Station` (starter)
+  - `Cinder Gate`
+  - `Veil Orbit`
+  - `Lumen Rest`
+- Базы расположены в разных областях большого мира; frontier bases открываются только при фактическом достижении их радиуса.
+- После открытия базы можно:
+  - сделать её `home base`;
+  - телепортироваться между уже открытыми базами;
+  - teleport доступен только в состоянии docking у базы.
+- На клиенте добавлена сворачиваемая `Career`-панель:
+  - `Profile` — имя, корабль, уровень, XP, title, home base, stats;
+  - `Contracts` — активные mission chains и прогресс;
+  - `Bases` — открытые базы, действия `Set Home` и `Teleport`.
+
+### 2026-03-09 — Ambient music и базовый sound layer
+- В клиент добавлен минимальный audio manager без внешних зависимостей:
+  - `preflight` использует отдельный loop;
+  - в полёте играют два ambient tracks с мягким crossfade без паузы.
+- Текущий выбор музыки:
+  - `SpacyLoop` — только preflight / выбор имени и корабля;
+  - `Calm Ambient 1 (Synthwave 4k)` — gameplay pool;
+  - `Ambient Relaxing Loop` — gameplay pool.
+- Музыка хранится локально в `client/public/audio/music/`, чтобы не зависеть от third-party runtime hosting.
+- SFX сделаны процедурно через `Web Audio API`:
+  - blaster shot;
+  - click / confirm / close для UI;
+  - мягкий typing tick для ввода имени;
+  - pickup / deposit / mission / discovery / promotion cues.
+- Аудиополировка поверх этого слоя:
+  - громкость UI и typing поднята, чтобы звуки были читаемы на фоне эмбиента;
+  - добавлен тихий `engine hum`, зависящий от скорости корабля и немного отличающийся по профилю у разных ship variants;
+  - добавлен `asteroid break` sound с набором процедурных `rock scatter` вариаций, чтобы разрушение камней не повторяло один и тот же тон.
+- Позже UI был дополнительно приведён к текущему состоянию:
+  - misleading `Hotspot turnover` bar убран, потому что у hotspot-зон теперь независимые lifetimes и единый timer вводил в заблуждение;
+  - вместо этого в HUD оставлены только эффекты и действительно синхронные глобальные события (`Comet`, `Anomaly`).
+- Аудио стартует только после первого пользовательского жеста из-за autoplay policy браузера.
+- Для `Calm Ambient 1` страница источника указывает рекомендованную attribution notice автора; её стоит сохранить в релизных credits.
 
 ## Как запустить
 
@@ -357,18 +548,44 @@ npm run check
 - `W/S` — тяга вперёд/назад
 - `A/D` — поворот (yaw) влево/вправо
 - `ArrowUp/ArrowDown` — pitch (нос вверх/вниз)
-- `Q/E` — roll (накопительное вращение)
-- `Shift` — короткий boost
+- `Q/E` — roll (накопительное вращение, теперь с лёгкой угловой инерцией)
+- `Shift` — удерживаемый afterburner
 - `Space` — торможение
+- `F` или левый клик — выстрел вперёд из текущей ориентации корабля
+
+## Аудио
+- `Preflight`:
+  - `SpacyLoop` (`OpenGameArt`) как тихий loop на экране выбора пилота и корабля.
+- `Gameplay`:
+  - `Calm Ambient 1 (Synthwave 4k)` (`OpenGameArt`)
+  - `Ambient Relaxing Loop` (`OpenGameArt`)
+  - треки сменяются через мягкий crossfade примерно за `10s`.
+- `SFX`:
+  - выстрел бластера, UI clicks, закрытие/сворачивание, typing tick, pickup/deposit и progression cues генерируются локально через `Web Audio API`.
+  - разрушение астероида использует короткие процедурные `rock scatter` вариации вместо одного повторяющегося звука.
+  - двигатель даёт очень тихий sci-fi hum, причём профиль слегка отличается у `Scout / Hauler / Interceptor / Prospector`.
+- Практически это означает:
+  - в проект не тянется длинный demo-SFX file целиком;
+  - нет пауз между ambient tracks;
+  - первый звук/музыка стартуют только после пользовательского жеста из-за autoplay policy браузера.
 
 ## Ориентация
-- HUD показывает `Pitch` и `Roll` в градусах.
-- Источник данных: текущая ориентация корабля (quaternion), преобразованная в углы для отображения.
+- Основной источник ориентации: follow-camera за кораблём + `Home` marker.
+- Дополнительно в release-pass добавлен компактный `scanner`:
+  - центр — текущий корабль;
+  - `HOME` показывается отдельным маркером;
+  - hotspots, anomaly и другие пилоты рисуются в локальной системе координат корабля;
+  - цели впереди рисуются заполненными, позади — контуром.
 
 ## Навигация
 - `Home` marker указывает направление и дистанцию до домашней точки.
-- Домашняя точка зафиксирована как `HOME_POINT` (центр сектора/станции).
+- `HOME_POINT` больше не фиксирован в центре мира:
+  - по умолчанию он указывает на `Solara Station`;
+  - после выбора новой `home base` переключается на неё.
 - Радиус чувствительности маркера: `10000` units.
+- `Scanner` внизу справа помогает не терять 3D-ориентацию вдали от станции и во время высотного манёвра.
+- Hotspots и anomaly остаются видимыми как объёмные world-маркеры в самой сцене и как упрощённые точки на scanner.
+- После progression-pass scanner дополнительно показывает уже открытые базы.
 - Если `Home` вне экрана, маркер прижимается к краю экрана и показывает стрелку направления.
 
 ## WS протокол
@@ -377,9 +594,21 @@ npm run check
 {
   "type": "welcome",
   "playerId": "p1",
+  "roomId": "public",
+  "room": {
+    "id": "public",
+    "kind": "public",
+    "code": null,
+    "ownerId": null
+  },
   "profile": {
+    "id": null,
     "name": "Pilot P1",
-    "shipId": "scout"
+    "shipId": "scout",
+    "xp": 0,
+    "level": 1,
+    "title": "Dock Cadet",
+    "badgeTier": 1
   }
 }
 ```
@@ -408,9 +637,81 @@ npm run check
 {
   "type": "set_profile",
   "profile": {
+    "profileId": "prf_lx2qd5s5r0m4",
     "name": "Alpha Scout",
     "shipId": "interceptor"
   }
+}
+```
+
+- `profile_state` (server -> client): authoritative состояние persistent profile.
+```json
+{
+  "type": "profile_state",
+  "message": "Profile synchronized.",
+  "profile": {
+    "id": "prf_lx2qd5s5r0m4",
+    "name": "Alpha Scout",
+    "shipId": "interceptor",
+    "xp": 420,
+    "level": 4,
+    "title": "Dock Cadet",
+    "badgeTier": 1,
+    "xpIntoLevel": 68,
+    "xpForNextLevel": 149,
+    "discoveredBases": ["solara", "cinder-gate"],
+    "homeBaseId": "solara",
+    "stats": {
+      "asteroidsDestroyed": 5,
+      "lootCollected": 18,
+      "missionsCompleted": 3,
+      "basesDiscovered": 1
+    },
+    "activeMissions": [
+      {
+        "id": "salvage_03",
+        "chainId": "salvage",
+        "chainLabel": "Salvage Contracts",
+        "label": "Collect 24 loot units",
+        "progress": 7,
+        "target": 24,
+        "xpReward": 220
+      }
+    ]
+  }
+}
+```
+
+- `set_home_base` (client -> server): назначает открытую базу домом.
+```json
+{
+  "type": "set_home_base",
+  "baseId": "cinder-gate"
+}
+```
+
+- `teleport_base` (client -> server): телепортирует на уже открытую базу, если игрок докнут на базе.
+```json
+{
+  "type": "teleport_base",
+  "baseId": "veil-orbit"
+}
+```
+
+- `base_state` / `base_error` (server -> client): короткая обратная связь по discovery/home/teleport операциям.
+```json
+{
+  "type": "base_state",
+  "homeBaseId": "cinder-gate",
+  "discoveredBases": ["solara", "cinder-gate"],
+  "message": "Cinder Gate is now your home base."
+}
+```
+
+- `fire` (client -> server): создаёт authoritative projectile.
+```json
+{
+  "type": "fire"
 }
 ```
 
@@ -429,11 +730,81 @@ npm run check
 }
 ```
 
+- `room_create` (client -> server): создаёт private room и переносит игрока туда.
+```json
+{
+  "type": "room_create"
+}
+```
+
+- `room_join` (client -> server): заходит в private room по коду.
+```json
+{
+  "type": "room_join",
+  "code": "R8M2KT"
+}
+```
+
+- `room_leave_public` (client -> server): возвращает игрока в общий публичный мир.
+```json
+{
+  "type": "room_leave_public"
+}
+```
+
 - `snapshot` (server -> client): authoritative состояние игроков.
 ```json
 {
   "type": "snapshot",
   "t": 1762735980123,
+  "roomId": "public",
+  "room": {
+    "id": "public",
+    "kind": "public",
+    "code": null,
+    "ownerId": null
+  },
+  "profile": {
+    "id": "prf_lx2qd5s5r0m4",
+    "name": "Alpha Scout",
+    "shipId": "interceptor",
+    "xp": 420,
+    "level": 4,
+    "title": "Dock Cadet",
+    "badgeTier": 1,
+    "xpIntoLevel": 68,
+    "xpForNextLevel": 149,
+    "discoveredBases": ["solara", "cinder-gate"],
+    "homeBaseId": "solara",
+    "stats": {
+      "asteroidsDestroyed": 5,
+      "lootCollected": 18,
+      "missionsCompleted": 3,
+      "basesDiscovered": 1
+    },
+    "activeMissions": []
+  },
+  "bases": {
+    "currentBaseId": null,
+    "items": {
+      "solara": {
+        "id": "solara",
+        "name": "Solara Station",
+        "pos": { "x": 0, "y": 1.2, "z": 0 },
+        "variant": "starter",
+        "colors": {
+          "hull": 3104722,
+          "trim": 9426175,
+          "glow": 6809599
+        },
+        "discovered": true,
+        "isHome": true,
+        "docked": false,
+        "canSetHome": false,
+        "canTeleport": false
+      }
+    }
+  },
   "you": "p1",
   "players": {
     "p1": {
@@ -442,14 +813,23 @@ npm run check
       "quat": { "x": 0, "y": 0, "z": 0, "w": 1 },
       "name": "Alpha Scout",
       "shipId": "interceptor",
+      "level": 4,
+      "title": "Dock Cadet",
+      "badgeTier": 1,
       "partyLeaderId": "p1",
       "cargo": 0,
       "score": 0,
+      "hull": 100,
+      "shieldCharges": 2,
+      "respawnMs": 0,
+      "lastImpactType": null,
+      "impactFlashMs": 0,
       "effects": [
         {
           "type": "turbo",
           "source": "anomaly",
           "remainingMs": 6200,
+          "durationMs": 9000,
           "data": {
             "accelMultiplier": 2.1,
             "boostImpulseMultiplier": 1.7,
@@ -462,33 +842,67 @@ npm run check
   "bonuses": {
     "b1": {
       "id": "b1",
-      "pos": { "x": 0, "y": 1.3, "z": 9.4 },
+      "pos": { "x": 184.2, "y": -36.8, "z": 422.4 },
       "value": 1,
       "active": true,
-      "source": "comet",
+      "source": "ambient",
       "hotspotId": null
+    }
+  },
+  "resources": {
+    "r3": {
+      "id": "r3",
+      "pos": { "x": 218.4, "y": -28.1, "z": 396.6 },
+      "kind": "ore",
+      "value": 1,
+      "effectType": null
+    }
+  },
+  "asteroids": {
+    "ast9": {
+      "id": "ast9",
+      "pos": { "x": 212.6, "y": -31.3, "z": 388.1 },
+      "radius": 5.7,
+      "hp": 4,
+      "active": true,
+      "destroyFxMs": 0,
+      "drift": { "x": 0.04, "y": -0.03, "z": 0.1 },
+      "spin": { "x": 0.16, "y": -0.28, "z": 0.19 },
+      "shapeSeed": 3
+    }
+  },
+  "projectiles": {
+    "pr12": {
+      "id": "pr12",
+      "pos": { "x": 1.4, "y": 1.2, "z": -64.1 },
+      "dir": { "x": 0, "y": 0, "z": -1 },
+      "ownerId": "p1",
+      "ttlMs": 1680
     }
   },
   "hotspots": {
     "h1": {
       "id": "h1",
-      "pos": { "x": 42, "y": 26.4, "z": -18 },
-      "radius": 24,
-      "ttlMs": 17340
+      "pos": { "x": -1180, "y": 264, "z": 1524 },
+      "radius": 96,
+      "ttlMs": 17340,
+      "durationMs": 42000
     }
   },
   "effectPickups": {
     "ep_turbo": {
       "id": "ep_turbo",
       "type": "turbo",
-      "pos": { "x": -3.6, "y": 1.2, "z": 12.2 },
+      "pos": { "x": 238.1, "y": -12.4, "z": 516.8 },
       "active": true,
-      "respawnMs": 0
+      "respawnMs": 0,
+      "ttlMs": 22110
     }
   },
   "comet": {
     "active": true,
     "remainingMs": 4300,
+    "durationMs": 8600,
     "nextAt": 1762736025000,
     "pathType": "arc",
     "headPos": { "x": 48.2, "y": -12.4, "z": 77.8 },
@@ -499,12 +913,18 @@ npm run check
     "pos": { "x": 0.4, "y": 1.4, "z": 24.2 },
     "active": true,
     "ttlMs": 18000,
+    "durationMs": 26000,
     "effectType": "turbo",
     "effectDurationMs": 9000,
     "nextAt": 1762736100000
   }
 }
 ```
+
+- Snapshot culling:
+  - `players`, `bonuses`, `resources`, `asteroids`, `projectiles`, `hotspots`, `effectPickups` приходят только в радиусе интереса вокруг игрока;
+  - `party`-лидер и связанные игроки сохраняют видимость стабильнее, даже если кратковременно уходят дальше базового радиуса;
+  - `comet` и `anomaly` скрываются из snapshot, если событие физически слишком далеко от текущего игрока.
 
 - `party_state` (server -> client): текущее состояние party-контекста игрока.
 ```json
@@ -513,6 +933,7 @@ npm run check
   "role": "member",
   "code": "Q7K4NZ",
   "leaderId": "p1",
+  "roomId": "public",
   "message": "Joined Q7K4NZ. Spawned near p1."
 }
 ```
@@ -522,6 +943,28 @@ npm run check
 {
   "type": "party_error",
   "message": "Party code Q7K4NZ is invalid."
+}
+```
+
+- `room_state` (server -> client): текущее состояние room-контекста игрока.
+```json
+{
+  "type": "room_state",
+  "room": {
+    "id": "sector-1",
+    "kind": "private",
+    "code": "R8M2KT",
+    "ownerId": "p1"
+  },
+  "message": "Private room ready: R8M2KT"
+}
+```
+
+- `room_error` (server -> client): ошибка room-flow.
+```json
+{
+  "type": "room_error",
+  "message": "Room code R8M2KT is invalid."
 }
 ```
 
@@ -597,7 +1040,7 @@ npm run check
 
 ## Что сделано в M7
 - Добавлен `drift-loot`: часть/большинство активных бонусов двигаются по простому drift-вектору.
-- Добавлены hotspot-зоны (`3` шт.) с периодической миграцией.
+- Добавлены базовые hotspot-зоны; в актуальном release-state они позже переведены на независимый lifecycle и плавающее количество.
 - Спавн сделан неравномерным:
   - базовый ambient spawn;
   - дополнительный spawn у каждого hotspot с повышенной вероятностью.
@@ -730,10 +1173,12 @@ npm run check
 3. Проверить, что бонусы присутствуют в мире.
 4. Наблюдать 10–20 секунд:
    - часть бонусов медленно дрейфует (не стоит на месте);
-   - hotspot-кольца видны как зоны повышенного спавна.
-5. Подождать миграцию hotspot-зон (`HOTSPOT_MIGRATION_INTERVAL_MS`, сейчас 30 сек):
-   - кольца смещаются в новые позиции;
-   - новые бонусы чаще появляются около новых зон.
+   - hotspot-сферы видны как зоны повышенного спавна.
+5. Подождать независимую смену hotspot-зон:
+   - часть зон исчезает раньше других;
+   - новые зоны появляются в новых позициях;
+   - общее количество зон со временем меняется в разумных пределах;
+   - новые бонусы чаще появляются около актуальных зон.
 6. Подобрать drifting bonus:
    - `Cargo` увеличивается;
    - бонус исчезает.
@@ -855,9 +1300,11 @@ npm run check
   - на каждом тике позиция бонуса обновляется;
   - если бонус достигает границы сектора, drift разворачивается обратно.
 - `hotspots`:
-  - сервер хранит минимум 3 hotspot-зоны (`id`, `pos`, `radius`, `ttlMs`);
-  - каждые `HOTSPOT_MIGRATION_INTERVAL_MS` зоны мигрируют;
-  - при каждом спавн-цикле сервер делает базовый spawn + дополнительные попытки около hotspot-зон.
+  - сервер хранит набор hotspot-зон (`id`, `pos`, `radius`, `ttlMs`, `durationMs`);
+  - каждая зона живёт собственный случайный промежуток времени;
+  - количество зон не фиксировано и плавает в допустимом диапазоне;
+  - зоны появляются не ближе `260u` от станции и разводятся по минимальной дистанции;
+  - при каждом спавн-цикле сервер делает базовый spawn + дополнительные попытки около актуальных hotspot-зон.
 - Клиент:
   - не считает spawn/pickup/migration;
   - только рендерит `snapshot.bonuses` и `snapshot.hotspots`.
@@ -947,6 +1394,44 @@ npm run check
   - сферический starfield;
   - расширенный радиус мира и более дальние hotspot-зоны.
 
+## Как проверить progression вручную
+1. Запустить `npm run dev`.
+2. Открыть `http://localhost:5173` в 2 окнах.
+3. В preflight задать имя и корабль, нажать `Launch`.
+4. Проверить profile persistence:
+   - после подключения открыть `Career`;
+   - убедиться, что показываются `Level`, `XP`, `Title`, `Home`;
+   - нажать `Rejoin`, затем снова `Launch` и проверить, что имя, корабль и progression восстановились.
+5. Проверить badge:
+   - во второй вкладке убедиться, что над кораблём игрока видны имя и маленький rank badge с уровнем;
+   - badge не должен перекрывать половину корпуса.
+6. Проверить contracts:
+   - собирать лут, сдавать cargo, уничтожать астероиды;
+   - открыть `Career -> Contracts` и убедиться, что прогресс цепочек растёт;
+   - после закрытия одного шага должен автоматически появиться следующий шаг той же цепочки.
+7. Проверить XP/level:
+   - выполнить хотя бы один контракт;
+   - убедиться, что `XP` растёт сильнее, чем от одиночного астероида;
+   - при достижении следующего уровня обновляются `Level`, `Title` и badge tier.
+8. Проверить asteroid XP:
+   - разрушить несколько астероидов без выполнения миссии;
+   - убедиться, что XP всё равно растёт, но малыми шагами.
+9. Проверить base discovery:
+   - долететь до одной из дальних баз (`Cinder Gate`, `Veil Orbit`, `Lumen Rest`);
+   - убедиться, что база попадает в список `Bases` как discovered;
+   - счётчик `basesDiscovered` и exploration contracts должны обновиться.
+10. Проверить home base:
+   - на discovered base нажать `Set Home`;
+   - убедиться, что `Home` marker переключился на новую базу;
+   - после `Rejoin` home base должен сохраниться.
+11. Проверить teleport:
+   - находясь docked на открытой базе, в `Bases` нажать `Teleport` на другую открытую базу;
+   - убедиться, что teleport работает только между discovered bases и только из docking состояния.
+12. Проверить compact UI:
+   - свернуть/развернуть `Career`;
+   - свернуть/развернуть секции `Profile / Contracts / Bases`;
+   - перезайти и убедиться, что состояние свёрнутости сохранилось.
+
 ## Как проверить release vertical slice вручную
 1. Запустить `npm run dev`.
 2. Открыть `http://localhost:5173` в двух окнах.
@@ -971,51 +1456,158 @@ npm run check
    - в окне B ввести код и нажать `Join`;
    - убедиться, что B спавнится рядом с A и оба игрока продолжают видеть друг друга;
    - проверить, что party-member читается по цвету name label без большой карточки.
-7. Проверить расширенный мир и спавн:
+7. Проверить rooms UI:
+   - убедиться, что `Crew`-панель по умолчанию не висит открытой;
+   - открыть её по клику;
+   - создать private room, во второй вкладке зайти по room code;
+   - нажать `Copy` и убедиться, что room code уходит в clipboard;
+   - вернуться кнопкой `Public` в общий мир.
+8. Проверить расширенный мир и спавн:
    - улететь заметно дальше от станции;
+   - пройти расстояния порядка `1000+` и убедиться, что мир не "заканчивается";
    - убедиться, что сферический starfield не имеет видимого края и не вращает сцену сам по себе;
    - при наборе скорости должно появляться ощущение полёта сквозь пространство;
    - встретить бонусы и объёмные hotspot-зоны далеко от центра;
-   - увидеть спавн не только в основной плоскости, но и выше/ниже станции.
-8. Проверить источники спавна и события:
+   - увидеть спавн не только в основной плоскости, но и выше/ниже станции;
+   - открыть 3–4 вкладки и убедиться, что мир постепенно насыщается плотнее, а при закрытии вкладок лишний лут потом уходит по TTL.
+9. Проверить источники спавна и события:
   - часть бонусов дрейфует;
   - effect pickups появляются не только у базы, а в случайных точках объёма;
   - у effect pickups есть случайные интервалы повторного появления и ограниченное время жизни;
-  - hotspot-сферы со временем мигрируют;
-   - после миграции hotspots в новых сферах действительно должен появляться новый лут, а не только оставаться старый;
+  - hotspot-сферы исчезают и появляются независимо друг от друга;
+  - hotspot-сферы держатся далеко от базы (не ближе `260u`);
+  - общее количество hotspot-зон со временем меняется, но не скачет в крайности;
+   - hotspot-сферы не скучиваются слишком близко друг к другу;
+   - после смены hotspots в новых сферах действительно должен появляться новый лут, а не только оставаться старый;
    - comet trail появляется синхронно в обоих окнах;
    - во время comet event виден яркий светящийся объект кометы, а не только хвост из бонусов;
    - часть пролётов должна визуально читатьcя как явная 3D-дуга, а не только как почти прямая;
    - anomaly появляется, активируется и истекает по таймеру.
-9. Проверить эффект-систему:
+10. Проверить asteroid/resource loop:
+   - найти астероид вдали от станции;
+   - выстрелить по нему (`F` или левый клик) несколько раз;
+   - убедиться, что астероид разрушается со вспышкой;
+   - подобрать выпавшие ресурсы;
+   - при effect-drop убедиться, что активируется соответствующий эффект;
+   - спустя время проверить, что иногда появляется delayed echo resource, но мир не забивается бесконечным количеством ресурсов.
+11. Проверить эффект-систему:
    - активировать `Turbo`, `Shield`, `Magnet`, `Ping`, `Jammer`;
    - убедиться, что каждый эффект виден в HUD и заканчивается по времени;
    - проверить, что `Magnet` заметно увеличивает pickup radius;
    - проверить, что `Jammer` ослабляет видимость удалённого корабля.
-10. Проверить негативный сценарий:
+12. Проверить combat contour:
+   - подобрать `Shield`;
+   - влететь в другого пилота на заметной скорости или слишком жёстко в ядро станции;
+   - убедиться, что сначала тратятся shield charges, а затем начинает падать `Hull`;
+   - при разрушении корабль должен respawn-иться, cargo должен пропасть, score должен сохраниться.
+13. Проверить негативный сценарий:
    - ввести невалидный party code и получить понятную ошибку.
-11. Завершить проверку сборкой: `npm run build`.
+14. Проверить негативный сценарий rooms:
+   - ввести невалидный room code и получить понятную ошибку;
+   - закрыть и снова открыть `Crew`-панель, не потеряв текущее состояние комнаты.
+15. Проверить интерфейс релизного слоя:
+   - status bars показывают активные эффекты и только синхронные world events без перегруза HUD;
+   - scanner внизу справа помогает понять, где `HOME`, hotspots, anomaly и другие пилоты;
+   - `Crew` остаётся компактной и не мешает обзору, пока панель скрыта;
+   - HUD по-прежнему не закрывает обзор.
+16. Завершить проверку сборкой: `npm run build`.
 
 ## Как деплоить
-1. Собрать клиент: `npm run build`.
-2. Опубликовать содержимое `client/dist` как статический сайт.
-3. Запустить `server/src/index.js` как отдельный Node.js процесс на публичной машине.
-4. Рекомендуемая схема:
-   - статический клиент раздаётся с `https://your-host`;
-   - reverse proxy проксирует `wss://your-host/ws` на локальный `ws://127.0.0.1:8081`.
-5. Если WebSocket endpoint живёт не на том же origin/path, задать `VITE_WS_URL` на этапе сборки клиента:
-   - пример: `VITE_WS_URL=wss://game.example.com/socket npm run build`
-6. В dev никаких env не нужно:
+1. Подготовить репозиторий на GitHub:
+   - закоммитить текущее состояние;
+   - запушить в `origin`.
+2. В репозитории уже подготовлен single-service deploy:
+   - `npm run build` собирает `client/dist`;
+   - `npm run start` запускает Node server;
+   - сервер сам раздаёт `client/dist` и держит WebSocket на `/ws`.
+3. Это значит, что для интернета можно деплоить весь проект как **одну** Node web service.
+4. Самый короткий GitHub-based путь:
+   - GitHub хранит код;
+   - Render / Railway / Fly.io / VPS тянут этот репозиторий и запускают его.
+5. Для Render в репозитории уже лежит [`render.yaml`](/Users/ryba_lda_mac/starseeker/render.yaml):
+   - build: `npm install && npm run build`
+   - start: `npm run start`
+6. Если деплоить руками на VPS:
+   ```bash
+   git clone <your-repo-url>
+   cd starseeker
+   npm install
+   npm run build
+   PORT=8081 npm run start
+   ```
+7. Для продакшена:
+   - Node service слушает `process.env.PORT` (если хостинг выдаёт свой порт);
+   - браузерный клиент автоматически подключается к `wss://<same-host>/ws`, если `VITE_WS_URL` не задан.
+8. Отдельный статический хостинг вроде GitHub Pages теперь **не обязателен**.
+9. В dev никаких env не нужно:
    - клиент сам идёт на `ws://localhost:8081`.
 
 ## Релизные константы мира
-- `BONUS_WORLD_RADIUS = 260`
-- `HOTSPOT_MAX_CENTER_DISTANCE = 180`
-- `BONUS_MIN_Y = -84`
-- `BONUS_MAX_Y = 86`
+- `PUBLIC_ROOM_ID = "public"`
+- `BONUS_WORLD_RADIUS = 2400`
+- `BONUS_MIN_Y = -740`
+- `BONUS_MAX_Y = 760`
+- `SPACE_CELL_SIZE = 240`
+- `SPACE_ACTIVE_CELL_RADIUS = 2`
+- `SPACE_ACTIVE_RADIUS_DISTANCE = 620`
+- `SPACE_CELL_KEEPALIVE_MS = 180000`
+- `HOTSPOT_MIN_CENTER_DISTANCE = 260`
+- `HOTSPOT_MAX_CENTER_DISTANCE = 2160`
+- `HOTSPOT_CLUSTER_MIN_SEPARATION = 520`
+- `HOTSPOT_MIN_COUNT = 2`
+- `HOTSPOT_MAX_COUNT = 5`
 - `DEFAULT_PICKUP_RADIUS = 1.5`
 - `MAGNET_PICKUP_RADIUS = 5.25`
-- `MAX_ACTIVE_BONUSES = 64`
+- `BASE_ACTIVE_BONUSES = 168`
+- `ACTIVE_BONUSES_PER_EXTRA_PLAYER = 28`
+- `MAX_ACTIVE_BONUS_BUDGET = 480`
+- `AMBIENT_BONUSES_PER_CELL_MIN = 2`
+- `AMBIENT_BONUSES_PER_CELL_MAX = 4`
+- `ASTEROID_HOME_SAFE_RADIUS = 420`
+- `ASTEROID_NEAR_BAND_RADIUS = 960`
+- `ASTEROID_DORMANT_DESPAWN_MS = 45000`
+- `BASE_ACTIVE_ASTEROIDS = 24`
+- `ACTIVE_ASTEROIDS_PER_EXTRA_PLAYER = 8`
+- `ACTIVE_ASTEROIDS_PER_ACTIVE_CELL = 0.45`
+- `MAX_ACTIVE_ASTEROIDS = 96`
+- `BASE_ACTIVE_RESOURCES = 54`
+- `ACTIVE_RESOURCES_PER_EXTRA_PLAYER = 10`
+- `ACTIVE_RESOURCES_PER_HOTSPOT = 4`
+- `MAX_ACTIVE_RESOURCES = 180`
+- `SNAPSHOT_BONUS_RADIUS = 820`
+- `SNAPSHOT_ASTEROID_RADIUS = 720`
+- `SNAPSHOT_RESOURCE_RADIUS = 860`
+- `SNAPSHOT_PROJECTILE_RADIUS = 760`
+- `SNAPSHOT_HOTSPOT_RADIUS = 1320`
+- `SNAPSHOT_EVENT_RADIUS = 1200`
+
+## Константы asteroid/resource mining
+- `ASTEROIDS_PER_CELL_MIN`
+- `ASTEROIDS_PER_CELL_MAX`
+- `ASTEROID_DRIFT_MIN_SPEED`
+- `ASTEROID_DRIFT_MAX_SPEED`
+- `ASTEROID_SPIN_MIN_SPEED`
+- `ASTEROID_SPIN_MAX_SPEED`
+- `ASTEROID_MIN_RADIUS`
+- `ASTEROID_MAX_RADIUS`
+- `ASTEROID_DESTROY_FX_MS`
+- `ASTEROID_HIT_DAMAGE`
+- `ASTEROID_BONUS_DROP_CHANCE`
+- `ASTEROID_RESOURCE_DROP_MIN`
+- `ASTEROID_RESOURCE_DROP_MAX`
+- `RESOURCE_PICKUP_RADIUS`
+- `RESOURCE_ECHO_DELAY_MIN_MS`
+- `RESOURCE_ECHO_DELAY_MAX_MS`
+- `RESOURCE_ECHO_SPAWN_CHANCE`
+- `HOTSPOT_MIN_ACTIVE_RESOURCES`
+- `HOTSPOT_MIN_ACTIVE_RESOURCES_MAX`
+- `HOTSPOT_RESOURCE_SPAWN_CHANCE`
+- `HOTSPOT_RESOURCE_VALUE_MIN`
+- `HOTSPOT_RESOURCE_VALUE_MAX`
+- `FIRE_COOLDOWN_MS`
+- `PROJECTILE_SPEED`
+- `PROJECTILE_TTL_MS`
+- `PROJECTILE_RADIUS`
 
 ## Константы M8a (comet)
 - `COMET_EVENT_INITIAL_DELAY_MS`
@@ -1025,7 +1617,8 @@ npm run check
 - `COMET_TRAIL_BONUS_COUNT`
 - `COMET_TRAIL_POINT_INTERVAL_MS`
 - `COMET_TRAIL_LAG_MS`
-- `COMET_BONUS_TTL_MS`
+- `COMET_BONUS_TTL_MIN_MS`
+- `COMET_BONUS_TTL_MAX_MS`
 - `COMET_BONUS_VALUE`
 - `COMET_PATH_MIN_CENTER_DISTANCE`
 - `COMET_PATH_MAX_CENTER_DISTANCE`
@@ -1072,13 +1665,20 @@ npm run check
 - `PING_TARGET_COUNT`
 
 ## Константы post-M hotspot turnover
+- `HOTSPOT_TARGET_ROLL_MIN_MS`
+- `HOTSPOT_TARGET_ROLL_MAX_MS`
+- `HOTSPOT_LIFETIME_MIN_MS`
+- `HOTSPOT_LIFETIME_MAX_MS`
 - `AMBIENT_BONUS_LIFETIME_MIN_MS`
 - `AMBIENT_BONUS_LIFETIME_MAX_MS`
 - `HOTSPOT_BONUS_LIFETIME_MIN_MS`
 - `HOTSPOT_BONUS_LIFETIME_MAX_MS`
 - `HOTSPOT_MIN_ACTIVE_BONUSES`
+- `HOTSPOT_MIN_ACTIVE_BONUSES_MAX`
 - `HOTSPOT_MIGRATION_SEED_COUNT`
 - `HOTSPOT_STALE_BONUS_CLEANUP_MS`
+- `AMBIENT_HOTSPOT_CLEARANCE`
+- `SPECIAL_EVENT_HOTSPOT_CLEARANCE`
 
 ## Как проверить M4 вручную (2 окна)
 1. Запустить `npm run dev`.
@@ -1100,14 +1700,19 @@ npm run check
 
 ## Известные проблемы
 - В `npm run dev` процессы работают в foreground; для остановки использовать `Ctrl+C`.
-- Нет отдельной боевой/уронной системы, поэтому `Shield` в M9 представлен серверным state (`charges`) без расходования в бою.
 - Нет мини-чата и нет постоянного хранения party-состояния между сессиями.
 - Баланс спавна/скоростей/таймеров событий настроен для релизного smoke-test, а не для финальной live-экономики.
-- В игре по-прежнему один общий мир без shard/room isolation.
-- Party-система пока решает только `join near friend`, без состава группы, ролей и persistence.
+- Большой мир строится вокруг активных ячеек игроков: глубокий дальний космос вне interest-радиуса не симулируется непрерывно и не рендерится целиком.
+- Private rooms пока invite-only:
+  - списка комнат нет;
+  - moderation/visibility settings нет;
+  - persistence между рестартами сервера нет.
+- Party-система пока решает `join near friend` и совместима с private rooms, но не даёт состава группы, ролей и persistence.
+- Projectile loop пока нужен для asteroid mining; полноценного ship-vs-ship оружия, PvE-целей и боевого баланса ещё нет.
+- Нет отдельной UI-панели громкости/mute; текущий sound layer deliberately quiet и рассчитан на baseline ambience.
 
 ## Что дальше после релиза
-- Шардинг/несколько комнат или секторов.
+- Более глубокая social layer поверх public/private rooms.
 - Косметическая прогрессия, апгрейды и монетизация.
-- Боевая система и реальное потребление `Shield`.
+- Полноценная боевая система поверх текущего collision-based contour.
 - Дополнительные world events, UI-карта, чат и friend/account system.

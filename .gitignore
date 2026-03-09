@@ -2,3 +2,8 @@ node_modules/
 client/dist/
 npm-debug.log*
 .DS_Store
+server/data/*.json
+!server/data/.gitkeep
+*.log
+*.pid
+/tmp/
