@@ -24,10 +24,29 @@
   - server-side persistent profile с `profileId`, XP, уровнями, title bands, mission chains и статистикой;
   - multiple discoverable bases, выбор `home base` и teleport между уже открытыми базами;
   - компактную `Career`-панель с разделами `Profile / Contracts / Bases`;
-  - тихий аудиослой: ambient music с crossfade и процедурные SFX для UI / blaster / pickup.
+  - тихий аудиослой: ambient music с crossfade и процедурные SFX для UI / blaster / pickup;
+  - client-side prediction + reconciliation для локального корабля и interpolation/extrapolation для удалённых кораблей на клиентском timeline.
 - Ниже журнал ведётся по майлстоунам: временные debug-решения из ранних этапов помечены как исторические и заменены более поздними шагами.
 
 ## Журнал решений
+
+### 2026-03-10 — Post-release: movement jitter fix
+- Исправлен root cause визуального jitter локального корабля на публичном сервере:
+  - клиент больше не рендерит локальный корабль напрямую по запаздывающему authoritative snapshot buffer;
+  - вместо этого используется client-side prediction на том же наборе movement-констант, что и сервер.
+- В протокол добавлены поля для reconciliation:
+  - `input.seq`
+  - `input.clientTimeMs`
+  - `players[you].lastInputSeq`
+  - `players[you].lastInputClientTimeMs`
+  - `players[*].angularVel`
+- При получении snapshot локальный клиент:
+  - принимает authoritative state как базу;
+  - переигрывает все неподтверждённые input changes;
+  - плавно корректирует малую ошибку;
+  - делает hard snap только при большом рассинхроне.
+- Для удалённых игроков interpolation переведена на локальный `performance.now()` timeline клиента вместо сравнения wall-clock часов клиента и сервера.
+- Добавлена короткая ограниченная extrapolation удалённых кораблей по `vel/angularVel`, чтобы уменьшить ступенчатость между snapshot-ами.
 
 ### 2026-03-05 — Базовая рамка проекта
 - Зафиксирован source of truth в `Prompt.md`.
@@ -617,6 +636,8 @@ npm run check
 ```json
 {
   "type": "input",
+  "seq": 14,
+  "clientTimeMs": 12845.6,
   "keys": {
     "w": false,
     "s": false,
@@ -810,7 +831,22 @@ npm run check
     "p1": {
       "pos": { "x": 0, "y": 1.2, "z": 14 },
       "vel": { "x": 0, "y": 0, "z": 0 },
+      "angularVel": { "yaw": 0, "pitch": 0, "roll": 0 },
       "quat": { "x": 0, "y": 0, "z": 0, "w": 1 },
+      "keys": {
+        "w": false,
+        "s": false,
+        "a": false,
+        "d": false,
+        "q": false,
+        "e": false,
+        "up": false,
+        "down": false,
+        "shift": false,
+        "space": false
+      },
+      "lastInputSeq": 14,
+      "lastInputClientTimeMs": 12845.6,
       "name": "Alpha Scout",
       "shipId": "interceptor",
       "level": 4,

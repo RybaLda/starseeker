@@ -353,7 +353,9 @@ const INITIAL_PLAYER_STATE = {
   respawnUntil: 0,
   lastImpactAt: 0,
   lastImpactType: null,
-  lastFireAt: 0
+  lastFireAt: 0,
+  lastInputSeq: 0,
+  lastInputClientTimeMs: 0
 };
 
 const STATIC_MIME_TYPES = {
@@ -4312,6 +4314,10 @@ function buildSnapshot(nowMs, viewer) {
     snapshotPlayers[id] = {
       pos: player.pos,
       vel: player.vel,
+      angularVel:
+        player.angularVel && typeof player.angularVel === "object"
+          ? player.angularVel
+          : { yaw: 0, pitch: 0, roll: 0 },
       quat: player.quat,
       cargo: player.cargo,
       score: player.score,
@@ -4329,6 +4335,17 @@ function buildSnapshot(nowMs, viewer) {
       partyLeaderId: player.partyLeaderId || null,
       effects: serializePlayerEffects(player, nowMs)
     };
+    if (viewer.id === id) {
+      snapshotPlayers[id].keys = parseInputKeys(player.keys);
+      snapshotPlayers[id].lastInputSeq = Math.max(
+        0,
+        Math.floor(Number(player.lastInputSeq) || 0)
+      );
+      snapshotPlayers[id].lastInputClientTimeMs = Math.max(
+        0,
+        Number(player.lastInputClientTimeMs) || 0
+      );
+    }
   }
 
   return snapshotPlayers;
@@ -4693,7 +4710,19 @@ wss.on("connection", (socket, request) => {
     }
 
     if (message.type === "input") {
-      players[playerId].keys = parseInputKeys(message.keys);
+      const player = players[playerId];
+      const nextSeq = Math.max(0, Math.floor(Number(message.seq) || 0));
+      if (nextSeq > 0) {
+        if (nextSeq < player.lastInputSeq) {
+          return;
+        }
+        player.lastInputSeq = nextSeq;
+        player.lastInputClientTimeMs = Math.max(
+          0,
+          Number(message.clientTimeMs) || 0
+        );
+      }
+      player.keys = parseInputKeys(message.keys);
       return;
     }
 

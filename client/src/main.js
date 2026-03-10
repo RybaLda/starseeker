@@ -2241,11 +2241,29 @@ let allowAutoReconnect = false;
 let controlsHintDismissTimer = 0;
 let pendingDisconnectMessage = "Ready to enter the sector.";
 
-const INTERPOLATION_DELAY_MS = 100;
-const SNAPSHOT_BUFFER_SIZE = 5;
-const snapshotBuffer = [];
 const REMOTE_INTERPOLATION_DELAY_MS = 130;
 const REMOTE_BUFFER_SIZE = 5;
+const REMOTE_EXTRAPOLATION_LIMIT_MS = 120;
+const LOCAL_PREDICTION_STEP_MAX = 0.05;
+const LOCAL_PENDING_INPUT_BUFFER_SIZE = 48;
+const LOCAL_RECONCILE_POSITION_BLEND = 0.34;
+const LOCAL_RECONCILE_ROTATION_BLEND = 0.38;
+const LOCAL_RECONCILE_VELOCITY_BLEND = 0.42;
+const LOCAL_RECONCILE_ANGULAR_BLEND = 0.44;
+const LOCAL_RECONCILE_SNAP_DISTANCE = 10;
+const LOCAL_RECONCILE_SNAP_ANGLE = Math.PI * 0.42;
+const LOCAL_YAW_RATE = 1.8;
+const LOCAL_PITCH_RATE = 1.45;
+const LOCAL_ROLL_RATE = 2.15;
+const LOCAL_ANGULAR_RESPONSE = 10.5;
+const LOCAL_ANGULAR_DAMPING = 8.4;
+const LOCAL_ACCELERATION = 16;
+const LOCAL_REVERSE_ACCELERATION = 10;
+const LOCAL_BRAKE_DAMP = 7.2;
+const LOCAL_DRAG_DAMP = 0.95;
+const LOCAL_BOOST_ACCELERATION = 16.5;
+const LOCAL_MAX_SPEED = 38;
+const LOCAL_BOOST_MAX_SPEED_MULTIPLIER = 1.32;
 const remotePlayers = new Map();
 const bonusVisuals = new Map();
 const resourceVisuals = new Map();
@@ -2260,15 +2278,16 @@ let anomalyBaseY = 0;
 let cometVisual = null;
 
 const serverVelocity = new THREE.Vector3(0, 0, 0);
+const authoritativeState = createMovementState();
+const predictedState = createMovementState();
+const reconciledState = createMovementState();
+const pendingInputs = [];
 const localForward = new THREE.Vector3(0, 0, -1);
 const forwardVector = new THREE.Vector3();
 const cameraOffset = new THREE.Vector3();
 const cameraTargetPosition = new THREE.Vector3();
 const cameraLookTarget = new THREE.Vector3();
 const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
-const interpolationPosition = new THREE.Vector3();
-const interpolationVelocity = new THREE.Vector3();
-const interpolationQuaternion = new THREE.Quaternion();
 const remoteInterpolationPosition = new THREE.Vector3();
 const remoteInterpolationVelocity = new THREE.Vector3();
 const remoteInterpolationQuaternion = new THREE.Quaternion();
@@ -2283,6 +2302,12 @@ const cometCurrentDirection = new THREE.Vector3(0, 0, 1);
 const cometTargetDirection = new THREE.Vector3(0, 0, 1);
 const cometTargetQuaternion = new THREE.Quaternion();
 const COMET_FORWARD_AXIS = new THREE.Vector3(0, 0, 1);
+const LOCAL_UP_AXIS = new THREE.Vector3(0, 1, 0);
+const LOCAL_PITCH_AXIS = new THREE.Vector3(1, 0, 0);
+const LOCAL_ROLL_AXIS = new THREE.Vector3(0, 0, -1);
+const localPredictionStepQuat = new THREE.Quaternion();
+const localPredictionForward = new THREE.Vector3();
+let nextInputSequence = 0;
 
 function easeInOut(value) {
   return value * value * (3 - 2 * value);
@@ -3029,6 +3054,230 @@ function getEffect(effects, type) {
     }
   }
   return null;
+}
+
+function cloneInputState(keys) {
+  return {
+    w: Boolean(keys?.w),
+    s: Boolean(keys?.s),
+    a: Boolean(keys?.a),
+    d: Boolean(keys?.d),
+    q: Boolean(keys?.q),
+    e: Boolean(keys?.e),
+    up: Boolean(keys?.up),
+    down: Boolean(keys?.down),
+    shift: Boolean(keys?.shift),
+    space: Boolean(keys?.space)
+  };
+}
+
+function createEmptyInputState() {
+  return {
+    w: false,
+    s: false,
+    a: false,
+    d: false,
+    q: false,
+    e: false,
+    up: false,
+    down: false,
+    shift: false,
+    space: false
+  };
+}
+
+function createMovementState() {
+  return {
+    pos: new THREE.Vector3(0, 0, 0),
+    vel: new THREE.Vector3(0, 0, 0),
+    quat: new THREE.Quaternion(),
+    angularVel: { yaw: 0, pitch: 0, roll: 0 },
+    keys: createEmptyInputState(),
+    lastInputSeq: 0,
+    lastInputClientTimeMs: 0,
+    initialized: false
+  };
+}
+
+function copyMovementState(target, source) {
+  target.pos.copy(source.pos);
+  target.vel.copy(source.vel);
+  target.quat.copy(source.quat);
+  target.angularVel.yaw = Number(source.angularVel?.yaw) || 0;
+  target.angularVel.pitch = Number(source.angularVel?.pitch) || 0;
+  target.angularVel.roll = Number(source.angularVel?.roll) || 0;
+  target.keys = cloneInputState(source.keys || inputKeys);
+  target.lastInputSeq = Math.max(0, Math.floor(Number(source.lastInputSeq) || 0));
+  target.lastInputClientTimeMs = Math.max(
+    0,
+    Number(source.lastInputClientTimeMs) || 0
+  );
+  target.initialized = Boolean(source.initialized);
+  return target;
+}
+
+function dampScalar(current, target, damping, dt) {
+  return current + (target - current) * (1 - Math.exp(-damping * dt));
+}
+
+function exponentialDampScalar(value, damping, dt) {
+  return value * Math.exp(-damping * dt);
+}
+
+function getLocalMovementModifiers() {
+  const turboEffect = getEffect(flightState.activeEffects, "turbo");
+  if (!turboEffect) {
+    return {
+      accelMultiplier: 1,
+      boostAccelerationMultiplier: 1,
+      maxSpeedMultiplier: 1
+    };
+  }
+
+  return {
+    accelMultiplier: Math.max(0.1, Number(turboEffect.data?.accelMultiplier) || 1.5),
+    boostAccelerationMultiplier: Math.max(
+      0.1,
+      Number(turboEffect.data?.boostImpulseMultiplier) || 1.35
+    ),
+    maxSpeedMultiplier: Math.max(
+      0.1,
+      Number(turboEffect.data?.maxSpeedMultiplier) || 1.25
+    )
+  };
+}
+
+function clampVelocityToMaxSpeed(velocity, maxSpeed) {
+  const speedSq = velocity.lengthSq();
+  if (speedSq <= maxSpeed * maxSpeed) {
+    return;
+  }
+  velocity.setLength(maxSpeed);
+}
+
+function applyAngularVelocityToQuaternion(quaternion, angularVel, dt) {
+  if (Math.abs(angularVel.yaw) > 1e-4) {
+    localPredictionStepQuat.setFromAxisAngle(LOCAL_UP_AXIS, angularVel.yaw * dt);
+    quaternion.multiply(localPredictionStepQuat);
+  }
+  if (Math.abs(angularVel.pitch) > 1e-4) {
+    localPredictionStepQuat.setFromAxisAngle(LOCAL_PITCH_AXIS, angularVel.pitch * dt);
+    quaternion.multiply(localPredictionStepQuat);
+  }
+  if (Math.abs(angularVel.roll) > 1e-4) {
+    localPredictionStepQuat.setFromAxisAngle(LOCAL_ROLL_AXIS, angularVel.roll * dt);
+    quaternion.multiply(localPredictionStepQuat);
+  }
+  quaternion.normalize();
+}
+
+function simulateMovementStateStep(state, keys, dt) {
+  if (dt <= 0) {
+    return;
+  }
+
+  const modifiers = getLocalMovementModifiers();
+  const yawInput = (keys.a ? 1 : 0) + (keys.d ? -1 : 0);
+  const pitchInput = (keys.up ? 1 : 0) + (keys.down ? -1 : 0);
+  const rollInput = (keys.q ? -1 : 0) + (keys.e ? 1 : 0);
+
+  const yawTarget = yawInput * LOCAL_YAW_RATE;
+  const pitchTarget = pitchInput * LOCAL_PITCH_RATE;
+  const rollTarget = rollInput * LOCAL_ROLL_RATE;
+
+  state.angularVel.yaw = dampScalar(
+    state.angularVel.yaw,
+    yawTarget,
+    LOCAL_ANGULAR_RESPONSE,
+    dt
+  );
+  state.angularVel.pitch = dampScalar(
+    state.angularVel.pitch,
+    pitchTarget,
+    LOCAL_ANGULAR_RESPONSE,
+    dt
+  );
+  state.angularVel.roll = dampScalar(
+    state.angularVel.roll,
+    rollTarget,
+    LOCAL_ANGULAR_RESPONSE,
+    dt
+  );
+
+  if (yawInput === 0) {
+    state.angularVel.yaw = exponentialDampScalar(
+      state.angularVel.yaw,
+      LOCAL_ANGULAR_DAMPING,
+      dt
+    );
+  }
+  if (pitchInput === 0) {
+    state.angularVel.pitch = exponentialDampScalar(
+      state.angularVel.pitch,
+      LOCAL_ANGULAR_DAMPING,
+      dt
+    );
+  }
+  if (rollInput === 0) {
+    state.angularVel.roll = exponentialDampScalar(
+      state.angularVel.roll,
+      LOCAL_ANGULAR_DAMPING,
+      dt
+    );
+  }
+
+  applyAngularVelocityToQuaternion(state.quat, state.angularVel, dt);
+
+  localPredictionForward
+    .copy(localForward)
+    .applyQuaternion(state.quat)
+    .normalize();
+
+  if (keys.w) {
+    state.vel.addScaledVector(
+      localPredictionForward,
+      LOCAL_ACCELERATION * modifiers.accelMultiplier * dt
+    );
+  }
+  if (keys.s) {
+    state.vel.addScaledVector(
+      localPredictionForward,
+      -LOCAL_REVERSE_ACCELERATION * modifiers.accelMultiplier * dt
+    );
+  }
+  if (keys.shift) {
+    state.vel.addScaledVector(
+      localPredictionForward,
+      LOCAL_BOOST_ACCELERATION * modifiers.boostAccelerationMultiplier * dt
+    );
+  }
+
+  if (keys.space) {
+    state.vel.multiplyScalar(Math.exp(-LOCAL_BRAKE_DAMP * dt));
+  }
+
+  state.vel.multiplyScalar(Math.exp(-LOCAL_DRAG_DAMP * dt));
+  clampVelocityToMaxSpeed(
+    state.vel,
+    LOCAL_MAX_SPEED *
+      modifiers.maxSpeedMultiplier *
+      (keys.shift ? LOCAL_BOOST_MAX_SPEED_MULTIPLIER : 1)
+  );
+  state.pos.addScaledVector(state.vel, dt);
+}
+
+function simulateMovementState(state, keys, dt) {
+  let remaining = Math.max(0, dt);
+  while (remaining > 0) {
+    const step = Math.min(LOCAL_PREDICTION_STEP_MAX, remaining);
+    simulateMovementStateStep(state, keys, step);
+    remaining -= step;
+  }
+}
+
+function getQuaternionAngleDelta(left, right) {
+  const dot = Math.min(1, Math.abs(left.dot(right)));
+  return 2 * Math.acos(dot);
 }
 
 function clearMovementInputs() {
@@ -4278,10 +4527,24 @@ function sendInputState() {
     return;
   }
 
+  nextInputSequence += 1;
+  const clientTimeMs = performance.now();
+  const keys = cloneInputState(inputKeys);
+  pendingInputs.push({
+    seq: nextInputSequence,
+    clientTimeMs,
+    keys
+  });
+  while (pendingInputs.length > LOCAL_PENDING_INPUT_BUFFER_SIZE) {
+    pendingInputs.shift();
+  }
+
   socket.send(
     JSON.stringify({
       type: "input",
-      keys: inputKeys
+      seq: nextInputSequence,
+      clientTimeMs,
+      keys
     })
   );
 }
@@ -4411,6 +4674,7 @@ function parseSnapshotPlayerState(snapshotTime, playerState) {
   const pos = playerState?.pos || {};
   const quat = playerState?.quat || {};
   const vel = playerState?.vel || {};
+  const angularVel = playerState?.angularVel || {};
 
   const parsedQuat = new THREE.Quaternion(
     Number(quat.x) || 0,
@@ -4432,7 +4696,19 @@ function parseSnapshotPlayerState(snapshotTime, playerState) {
       Number(vel.x) || 0,
       Number(vel.y) || 0,
       Number(vel.z) || 0
-    )
+    ),
+    angularVel: {
+      yaw: Number(angularVel.yaw) || 0,
+      pitch: Number(angularVel.pitch) || 0,
+      roll: Number(angularVel.roll) || 0
+    },
+    keys: cloneInputState(playerState?.keys || {}),
+    lastInputSeq: Math.max(0, Math.floor(Number(playerState?.lastInputSeq) || 0)),
+    lastInputClientTimeMs: Math.max(
+      0,
+      Number(playerState?.lastInputClientTimeMs) || 0
+    ),
+    initialized: true
   };
 }
 
@@ -4494,6 +4770,18 @@ function sampleStateFromBuffer(buffer, renderTime, outPos, outQuat, outVel) {
   }
 
   const latest = buffer[buffer.length - 1];
+  const futureDeltaMs = renderTime - latest.t;
+  if (futureDeltaMs > 0) {
+    const extrapolationSeconds =
+      Math.min(futureDeltaMs, REMOTE_EXTRAPOLATION_LIMIT_MS) / 1000;
+    outPos.copy(latest.pos).addScaledVector(latest.vel, extrapolationSeconds);
+    outQuat.copy(latest.quat);
+    applyAngularVelocityToQuaternion(outQuat, latest.angularVel, extrapolationSeconds);
+    outVel.copy(latest.vel);
+    outQuat.normalize();
+    return "extrapolated";
+  }
+
   outPos.copy(latest.pos);
   outQuat.copy(latest.quat);
   outVel.copy(latest.vel);
@@ -5478,31 +5766,139 @@ function syncRemotePlayersFromSnapshot(
   }
 }
 
-function applySmoothedSnapshotState(nowMs, dt) {
-  const mode = sampleStateFromBuffer(
-    snapshotBuffer,
-    nowMs - INTERPOLATION_DELAY_MS,
-    interpolationPosition,
-    interpolationQuaternion,
-    interpolationVelocity
+function clearPendingInputs(beforeOrAtSeq = Number.POSITIVE_INFINITY) {
+  if (!Number.isFinite(beforeOrAtSeq)) {
+    pendingInputs.length = 0;
+    return;
+  }
+  while (pendingInputs.length > 0 && pendingInputs[0].seq <= beforeOrAtSeq) {
+    pendingInputs.shift();
+  }
+}
+
+function resetLocalPredictionState(resetSequence = false) {
+  authoritativeState.initialized = false;
+  predictedState.initialized = false;
+  reconciledState.initialized = false;
+  authoritativeState.lastInputSeq = 0;
+  authoritativeState.lastInputClientTimeMs = 0;
+  predictedState.lastInputSeq = 0;
+  predictedState.lastInputClientTimeMs = 0;
+  reconciledState.lastInputSeq = 0;
+  reconciledState.lastInputClientTimeMs = 0;
+  clearPendingInputs();
+  if (resetSequence) {
+    nextInputSequence = 0;
+  }
+}
+
+function replayPendingInputsFrom(state, startClientTimeMs, baseKeys, endClientTimeMs) {
+  let activeKeys = cloneInputState(baseKeys || inputKeys);
+  let cursorMs =
+    Number.isFinite(startClientTimeMs) && startClientTimeMs > 0
+      ? startClientTimeMs
+      : endClientTimeMs;
+
+  for (let i = 0; i < pendingInputs.length; i += 1) {
+    const inputEvent = pendingInputs[i];
+    const eventTimeMs = Math.max(cursorMs, Number(inputEvent.clientTimeMs) || cursorMs);
+    const segmentDt = Math.max(0, (eventTimeMs - cursorMs) / 1000);
+    if (segmentDt > 0) {
+      simulateMovementState(state, activeKeys, segmentDt);
+    }
+    activeKeys = cloneInputState(inputEvent.keys);
+    cursorMs = eventTimeMs;
+  }
+
+  const tailDt = Math.max(0, (endClientTimeMs - cursorMs) / 1000);
+  if (tailDt > 0) {
+    simulateMovementState(state, activeKeys, tailDt);
+  }
+
+  state.keys = cloneInputState(activeKeys);
+  state.initialized = true;
+}
+
+function reconcileLocalPrediction(authoritativeSnapshot) {
+  const nowMs = performance.now();
+  copyMovementState(authoritativeState, authoritativeSnapshot);
+  clearPendingInputs(authoritativeState.lastInputSeq);
+  copyMovementState(reconciledState, authoritativeState);
+  replayPendingInputsFrom(
+    reconciledState,
+    authoritativeState.lastInputClientTimeMs,
+    authoritativeState.keys,
+    nowMs
   );
-  if (mode === "empty") {
+
+  if (!predictedState.initialized) {
+    copyMovementState(predictedState, reconciledState);
+    ship.position.copy(predictedState.pos);
+    ship.quaternion.copy(predictedState.quat);
+    serverVelocity.copy(predictedState.vel);
     return;
   }
 
-  if (mode === "catchup") {
-    const catchupPos = 1 - Math.exp(-16 * dt);
-    const catchupRot = 1 - Math.exp(-18 * dt);
-    const catchupVel = 1 - Math.exp(-14 * dt);
-    ship.position.lerp(interpolationPosition, catchupPos);
-    ship.quaternion.slerp(interpolationQuaternion, catchupRot);
-    serverVelocity.lerp(interpolationVelocity, catchupVel);
+  const positionError = predictedState.pos.distanceTo(reconciledState.pos);
+  const rotationError = getQuaternionAngleDelta(
+    predictedState.quat,
+    reconciledState.quat
+  );
+
+  if (
+    positionError >= LOCAL_RECONCILE_SNAP_DISTANCE ||
+    rotationError >= LOCAL_RECONCILE_SNAP_ANGLE
+  ) {
+    copyMovementState(predictedState, reconciledState);
+    ship.position.copy(predictedState.pos);
+    ship.quaternion.copy(predictedState.quat);
+    serverVelocity.copy(predictedState.vel);
     return;
   }
 
-  ship.position.copy(interpolationPosition);
-  ship.quaternion.copy(interpolationQuaternion);
-  serverVelocity.copy(interpolationVelocity);
+  predictedState.pos.lerp(
+    reconciledState.pos,
+    LOCAL_RECONCILE_POSITION_BLEND
+  );
+  predictedState.quat.slerp(
+    reconciledState.quat,
+    LOCAL_RECONCILE_ROTATION_BLEND
+  );
+  predictedState.quat.normalize();
+  predictedState.vel.lerp(
+    reconciledState.vel,
+    LOCAL_RECONCILE_VELOCITY_BLEND
+  );
+  predictedState.angularVel.yaw = THREE.MathUtils.lerp(
+    predictedState.angularVel.yaw,
+    reconciledState.angularVel.yaw,
+    LOCAL_RECONCILE_ANGULAR_BLEND
+  );
+  predictedState.angularVel.pitch = THREE.MathUtils.lerp(
+    predictedState.angularVel.pitch,
+    reconciledState.angularVel.pitch,
+    LOCAL_RECONCILE_ANGULAR_BLEND
+  );
+  predictedState.angularVel.roll = THREE.MathUtils.lerp(
+    predictedState.angularVel.roll,
+    reconciledState.angularVel.roll,
+    LOCAL_RECONCILE_ANGULAR_BLEND
+  );
+  predictedState.keys = cloneInputState(reconciledState.keys);
+  predictedState.lastInputSeq = reconciledState.lastInputSeq;
+  predictedState.lastInputClientTimeMs = reconciledState.lastInputClientTimeMs;
+  predictedState.initialized = true;
+}
+
+function advanceLocalPrediction(dt) {
+  if (!predictedState.initialized) {
+    return;
+  }
+  simulateMovementState(predictedState, inputKeys, dt);
+  predictedState.keys = cloneInputState(inputKeys);
+  ship.position.copy(predictedState.pos);
+  ship.quaternion.copy(predictedState.quat);
+  serverVelocity.copy(predictedState.vel);
 }
 
 function applyRemotePlayersInterpolation(nowMs, dt) {
@@ -5597,7 +5993,8 @@ function connectToServer() {
     audioState.profileSfxReady = false;
     audioState.baseSfxReady = false;
     audioState.worldSfxReady = false;
-    snapshotBuffer.length = 0;
+    resetLocalPredictionState(true);
+    serverVelocity.set(0, 0, 0);
     clearRemotePlayers();
     clearPlayerStats();
     clearBonusVisuals();
@@ -5683,7 +6080,7 @@ function connectToServer() {
             : "Public world active.";
       flightState.roomStatusTone = "success";
       joinRoomInput.value = "";
-      snapshotBuffer.length = 0;
+      resetLocalPredictionState();
       serverVelocity.set(0, 0, 0);
       playFeedbackSound("confirm");
       updatePartyPanel();
@@ -5721,7 +6118,7 @@ function connectToServer() {
               : "No active party.";
       flightState.partyStatusTone = "success";
       if (flightState.partyRole === "member") {
-        snapshotBuffer.length = 0;
+        resetLocalPredictionState();
         serverVelocity.set(0, 0, 0);
         flightState.partyPanelExpanded = false;
       }
@@ -5798,7 +6195,7 @@ function connectToServer() {
         typeof message.roomId === "string" ? message.roomId : null;
       syncRoomContext(message.room);
       if (incomingRoomId && incomingRoomId !== previousRoomId) {
-        snapshotBuffer.length = 0;
+        resetLocalPredictionState();
         serverVelocity.set(0, 0, 0);
       }
       flightState.roomId = incomingRoomId || flightState.roomId;
@@ -5864,13 +6261,12 @@ function connectToServer() {
       }
       audioState.worldSfxReady = true;
 
-      const parsedSnapshotTime = Number(message.t);
-      const snapshotTime = Number.isFinite(parsedSnapshotTime)
-        ? parsedSnapshotTime
-        : Date.now();
-      pushStateToBuffer(snapshotBuffer, SNAPSHOT_BUFFER_SIZE, snapshotTime, myPlayer);
+      const snapshotTimelineTime = performance.now();
+      reconcileLocalPrediction(
+        parseSnapshotPlayerState(snapshotTimelineTime, myPlayer)
+      );
       syncRemotePlayersFromSnapshot(
-        snapshotTime,
+        snapshotTimelineTime,
         players,
         flightState.playerId,
         myPlayer
@@ -5887,7 +6283,7 @@ function connectToServer() {
     audioState.baseSfxReady = false;
     audioState.worldSfxReady = false;
     socket = null;
-    snapshotBuffer.length = 0;
+    resetLocalPredictionState(true);
     clearRemotePlayers();
     clearPlayerStats();
     clearBonusVisuals();
@@ -6367,8 +6763,9 @@ const clock = new THREE.Clock();
 function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const nowMs = Date.now();
-  applySmoothedSnapshotState(nowMs, dt);
-  applyRemotePlayersInterpolation(nowMs, dt);
+  const timelineNowMs = performance.now();
+  advanceLocalPrediction(dt);
+  applyRemotePlayersInterpolation(timelineNowMs, dt);
 
   forwardVector.copy(localForward).applyQuaternion(ship.quaternion).normalize();
 
