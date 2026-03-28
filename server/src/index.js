@@ -1,6 +1,7 @@
 const fs = require("fs");
 const http = require("http");
 const path = require("path");
+const crypto = require("crypto");
 const WebSocket = require("ws");
 
 const PORT = Number(process.env.PORT) || 8081;
@@ -24,6 +25,8 @@ const PARTY_SPAWN_OFFSETS = [
 const YAW_RATE = 1.8;
 const PITCH_RATE = 1.45;
 const ROLL_RATE = 2.15;
+const MOUSE_LOOK_YAW_RATE_MULTIPLIER = 2.35;
+const MOUSE_LOOK_PITCH_RATE_MULTIPLIER = 2.05;
 const ANGULAR_RESPONSE = 10.5;
 const ANGULAR_DAMPING = 8.4;
 const ACCELERATION = 16;
@@ -48,9 +51,20 @@ const DEPOSIT_POINT = { x: 0, y: 1.2, z: 0 };
 const STARTER_BASE_ID = "solara";
 const PROFILE_STORE_DIR = path.join(__dirname, "..", "data");
 const PROFILE_STORE_PATH = path.join(PROFILE_STORE_DIR, "profiles.json");
+const ACCOUNT_STORE_PATH = path.join(PROFILE_STORE_DIR, "accounts.json");
 const CLIENT_DIST_DIR = path.join(__dirname, "..", "..", "client", "dist");
 const PROFILE_ID_MIN_LENGTH = 12;
 const PROFILE_ID_MAX_LENGTH = 64;
+const ACCOUNT_ID_MIN_LENGTH = 8;
+const ACCOUNT_ID_MAX_LENGTH = 64;
+const ACCOUNT_USERNAME_MIN_LENGTH = 3;
+const ACCOUNT_USERNAME_MAX_LENGTH = 24;
+const PASSWORD_MIN_LENGTH = 12;
+const PASSWORD_MAX_LENGTH = 128;
+const ACCOUNT_SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 30;
+const ACCOUNT_MAX_SESSIONS = 6;
+const AUTH_ATTEMPT_INTERVAL_MS = 1200;
+const PASSWORD_KEY_LENGTH = 64;
 const BASE_DISCOVERY_RADIUS = 15;
 const BASE_DISCOVERY_RADIUS_SQ = BASE_DISCOVERY_RADIUS * BASE_DISCOVERY_RADIUS;
 const BASE_DOCK_RADIUS = 6.5;
@@ -333,6 +347,8 @@ const INITIAL_PLAYER_STATE = {
     e: false,
     up: false,
     down: false,
+    lookYaw: 0,
+    lookPitch: 0,
     shift: false,
     space: false
   },
@@ -347,6 +363,11 @@ const INITIAL_PLAYER_STATE = {
   name: "",
   shipId: DEFAULT_SHIP_ID,
   profileLocked: false,
+  authenticated: false,
+  accountId: null,
+  accountUsername: null,
+  authSessionHash: null,
+  nextAuthAttemptAt: 0,
   effects: {},
   partyCode: null,
   partyLeaderId: null,
@@ -479,6 +500,9 @@ const roomInvites = {};
 let profileStore = { version: 1, profiles: {} };
 let profilesDirty = false;
 let nextProfileFlushAt = 0;
+let accountStore = { version: 1, accounts: {}, sessions: {} };
+let accountsDirty = false;
+let nextAccountFlushAt = 0;
 let roomCounter = 0;
 let playerCounter = 0;
 let lastTickAt = Date.now();
@@ -527,6 +551,7 @@ httpServer.listen(PORT, () => {
 });
 
 profileStore = loadProfileStore();
+accountStore = loadAccountStore();
 
 function clonePlayerState() {
   return JSON.parse(JSON.stringify(INITIAL_PLAYER_STATE));
@@ -773,6 +798,182 @@ function flushProfilesIfNeeded(nowMs = Date.now(), force = false) {
   persistProfileStoreNow();
 }
 
+function loadAccountStore() {
+  try {
+    ensureProfileStoreDir();
+    if (!fs.existsSync(ACCOUNT_STORE_PATH)) {
+      return { version: 1, accounts: {}, sessions: {} };
+    }
+    const raw = fs.readFileSync(ACCOUNT_STORE_PATH, "utf8");
+    const parsed = JSON.parse(raw);
+    return {
+      version: 1,
+      accounts:
+        parsed && typeof parsed.accounts === "object" && parsed.accounts
+          ? parsed.accounts
+          : {},
+      sessions:
+        parsed && typeof parsed.sessions === "object" && parsed.sessions
+          ? parsed.sessions
+          : {}
+    };
+  } catch (error) {
+    console.error("[server] failed to load account store", error);
+    return { version: 1, accounts: {}, sessions: {} };
+  }
+}
+
+function persistAccountStoreNow() {
+  try {
+    ensureProfileStoreDir();
+    const tempPath = `${ACCOUNT_STORE_PATH}.tmp`;
+    fs.writeFileSync(
+      tempPath,
+      JSON.stringify(accountStore, null, 2),
+      "utf8"
+    );
+    fs.renameSync(tempPath, ACCOUNT_STORE_PATH);
+    accountsDirty = false;
+    nextAccountFlushAt = 0;
+  } catch (error) {
+    console.error("[server] failed to persist account store", error);
+  }
+}
+
+function markAccountsDirty(nowMs = Date.now()) {
+  accountsDirty = true;
+  if (!nextAccountFlushAt) {
+    nextAccountFlushAt = nowMs + PROFILE_STORE_FLUSH_INTERVAL_MS;
+  }
+}
+
+function flushAccountsIfNeeded(nowMs = Date.now(), force = false) {
+  if (!accountsDirty) {
+    return;
+  }
+  if (!force && nowMs < nextAccountFlushAt) {
+    return;
+  }
+  persistAccountStoreNow();
+}
+
+function flushPersistentStoresIfNeeded(nowMs = Date.now(), force = false) {
+  flushProfilesIfNeeded(nowMs, force);
+  flushAccountsIfNeeded(nowMs, force);
+}
+
+function sanitizeAccountId(rawAccountId, fallbackValue = null) {
+  const normalized = String(rawAccountId || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "");
+  if (
+    normalized.length < ACCOUNT_ID_MIN_LENGTH ||
+    normalized.length > ACCOUNT_ID_MAX_LENGTH
+  ) {
+    return fallbackValue;
+  }
+  return normalized;
+}
+
+function generateAccountId() {
+  return `acc_${Date.now().toString(36)}${Math.random()
+    .toString(36)
+    .slice(2, 10)}`;
+}
+
+function sanitizeAccountUsername(rawUsername, fallbackValue = null) {
+  const normalized = String(rawUsername || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "");
+  if (
+    normalized.length < ACCOUNT_USERNAME_MIN_LENGTH ||
+    normalized.length > ACCOUNT_USERNAME_MAX_LENGTH
+  ) {
+    return fallbackValue;
+  }
+  return normalized;
+}
+
+function validatePasswordStrength(password) {
+  const value = String(password || "");
+  if (value.length < PASSWORD_MIN_LENGTH) {
+    return `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`;
+  }
+  if (value.length > PASSWORD_MAX_LENGTH) {
+    return `Password must be at most ${PASSWORD_MAX_LENGTH} characters.`;
+  }
+  if (/\s/.test(value)) {
+    return "Password cannot contain spaces.";
+  }
+  if (!/[a-z]/.test(value)) {
+    return "Password must include a lowercase letter.";
+  }
+  if (!/[A-Z]/.test(value)) {
+    return "Password must include an uppercase letter.";
+  }
+  if (!/\d/.test(value)) {
+    return "Password must include a digit.";
+  }
+  if (!/[^A-Za-z0-9]/.test(value)) {
+    return "Password must include a symbol.";
+  }
+  return null;
+}
+
+function createPasswordRecord(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto
+    .scryptSync(password, salt, PASSWORD_KEY_LENGTH)
+    .toString("hex");
+  return {
+    algorithm: "scrypt",
+    salt,
+    hash,
+    keyLength: PASSWORD_KEY_LENGTH
+  };
+}
+
+function verifyPasswordRecord(password, record) {
+  if (!record || typeof record !== "object") {
+    return false;
+  }
+  try {
+    const derived = crypto.scryptSync(
+      String(password || ""),
+      String(record.salt || ""),
+      Math.max(16, Math.floor(Number(record.keyLength) || PASSWORD_KEY_LENGTH))
+    );
+    const expected = Buffer.from(String(record.hash || ""), "hex");
+    if (derived.length !== expected.length) {
+      return false;
+    }
+    return crypto.timingSafeEqual(derived, expected);
+  } catch {
+    return false;
+  }
+}
+
+function hashSessionToken(token) {
+  return crypto
+    .createHash("sha256")
+    .update(String(token || ""))
+    .digest("hex");
+}
+
+function generateSessionToken() {
+  return crypto.randomBytes(32).toString("base64url");
+}
+
+function sanitizeSessionToken(rawToken) {
+  const token = String(rawToken || "").trim();
+  if (token.length < 24 || token.length > 256) {
+    return null;
+  }
+  return token;
+}
+
 function sanitizeProfileId(rawProfileId, fallbackValue = null) {
   const normalized = String(rawProfileId || "")
     .trim()
@@ -897,6 +1098,203 @@ function createPersistentProfile(profileId, seedProfile = {}) {
   };
   ensureMissionState(profile);
   return profile;
+}
+
+function getAccountByUsername(username) {
+  const safeUsername = sanitizeAccountUsername(username, null);
+  if (!safeUsername) {
+    return null;
+  }
+  const account = accountStore.accounts[safeUsername];
+  if (!account || typeof account !== "object") {
+    return null;
+  }
+  account.id = sanitizeAccountId(account.id, generateAccountId());
+  account.username = safeUsername;
+  account.profileId = sanitizeProfileId(account.profileId, null);
+  account.createdAt = Math.max(0, Number(account.createdAt) || Date.now());
+  account.updatedAt = Math.max(account.createdAt, Number(account.updatedAt) || account.createdAt);
+  account.lastLoginAt = Math.max(0, Number(account.lastLoginAt) || 0);
+  if (!account.password || typeof account.password !== "object") {
+    account.password = null;
+  }
+  return account;
+}
+
+function isProfileClaimedByAccount(profileId) {
+  const safeProfileId = sanitizeProfileId(profileId, null);
+  if (!safeProfileId) {
+    return false;
+  }
+  const usernames = Object.keys(accountStore.accounts);
+  for (let i = 0; i < usernames.length; i += 1) {
+    const account = getAccountByUsername(usernames[i]);
+    if (account?.profileId === safeProfileId) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function pickProfileIdForNewAccount(seedProfile = {}) {
+  const requestedProfileId = sanitizeProfileId(
+    seedProfile.profileId || seedProfile.legacyProfileId,
+    null
+  );
+  if (requestedProfileId && !isProfileClaimedByAccount(requestedProfileId)) {
+    return requestedProfileId;
+  }
+  return generateProfileId();
+}
+
+function pruneExpiredAccountSessions(nowMs = Date.now()) {
+  const tokenHashes = Object.keys(accountStore.sessions);
+  let changed = false;
+  for (let i = 0; i < tokenHashes.length; i += 1) {
+    const tokenHash = tokenHashes[i];
+    const session = accountStore.sessions[tokenHash];
+    const username = sanitizeAccountUsername(session?.username, null);
+    if (
+      !session ||
+      !username ||
+      !accountStore.accounts[username] ||
+      Math.max(0, Number(session.expiresAt) || 0) <= nowMs
+    ) {
+      delete accountStore.sessions[tokenHash];
+      changed = true;
+    }
+  }
+  if (changed) {
+    markAccountsDirty(nowMs);
+  }
+}
+
+function limitAccountSessions(username, nowMs = Date.now()) {
+  pruneExpiredAccountSessions(nowMs);
+  const safeUsername = sanitizeAccountUsername(username, null);
+  if (!safeUsername) {
+    return;
+  }
+  const tokenHashes = Object.keys(accountStore.sessions)
+    .filter((tokenHash) => accountStore.sessions[tokenHash]?.username === safeUsername)
+    .sort(
+      (left, right) =>
+        (accountStore.sessions[right]?.lastUsedAt || 0) -
+        (accountStore.sessions[left]?.lastUsedAt || 0)
+    );
+  for (let i = ACCOUNT_MAX_SESSIONS; i < tokenHashes.length; i += 1) {
+    delete accountStore.sessions[tokenHashes[i]];
+  }
+}
+
+function invalidateSessionsForUsername(username, nowMs = Date.now(), keepTokenHash = null) {
+  const safeUsername = sanitizeAccountUsername(username, null);
+  if (!safeUsername) {
+    return;
+  }
+  const tokenHashes = Object.keys(accountStore.sessions);
+  let changed = false;
+  for (let i = 0; i < tokenHashes.length; i += 1) {
+    const tokenHash = tokenHashes[i];
+    const session = accountStore.sessions[tokenHash];
+    if (!session || session.username !== safeUsername) {
+      continue;
+    }
+    if (keepTokenHash && tokenHash === keepTokenHash) {
+      continue;
+    }
+    delete accountStore.sessions[tokenHash];
+    changed = true;
+  }
+  if (changed) {
+    markAccountsDirty(nowMs);
+  }
+}
+
+function createAccountSession(account, nowMs = Date.now()) {
+  const token = generateSessionToken();
+  const tokenHash = hashSessionToken(token);
+  accountStore.sessions[tokenHash] = {
+    username: account.username,
+    createdAt: nowMs,
+    lastUsedAt: nowMs,
+    expiresAt: nowMs + ACCOUNT_SESSION_TTL_MS
+  };
+  limitAccountSessions(account.username, nowMs);
+  markAccountsDirty(nowMs);
+  return {
+    token,
+    tokenHash
+  };
+}
+
+function invalidateSessionToken(token, nowMs = Date.now()) {
+  const safeToken = sanitizeSessionToken(token);
+  if (!safeToken) {
+    return;
+  }
+  const tokenHash = hashSessionToken(safeToken);
+  if (accountStore.sessions[tokenHash]) {
+    delete accountStore.sessions[tokenHash];
+    markAccountsDirty(nowMs);
+  }
+}
+
+function getAccountForSessionToken(token, nowMs = Date.now()) {
+  const safeToken = sanitizeSessionToken(token);
+  if (!safeToken) {
+    return null;
+  }
+  pruneExpiredAccountSessions(nowMs);
+  const tokenHash = hashSessionToken(safeToken);
+  const session = accountStore.sessions[tokenHash];
+  if (!session) {
+    return null;
+  }
+  const account = getAccountByUsername(session.username);
+  if (!account) {
+    delete accountStore.sessions[tokenHash];
+    markAccountsDirty(nowMs);
+    return null;
+  }
+  session.lastUsedAt = nowMs;
+  session.expiresAt = nowMs + ACCOUNT_SESSION_TTL_MS;
+  account.lastLoginAt = nowMs;
+  account.updatedAt = nowMs;
+  markAccountsDirty(nowMs);
+  return {
+    account,
+    tokenHash
+  };
+}
+
+function createAccount(username, password, seedProfile = {}, nowMs = Date.now()) {
+  const safeUsername = sanitizeAccountUsername(username, null);
+  if (!safeUsername) {
+    return { ok: false, message: "Username must be 3-24 chars: a-z, 0-9, ., _, -." };
+  }
+  if (getAccountByUsername(safeUsername)) {
+    return { ok: false, message: `Username ${safeUsername} is already taken.` };
+  }
+  const passwordError = validatePasswordStrength(password);
+  if (passwordError) {
+    return { ok: false, message: passwordError };
+  }
+
+  const profileId = pickProfileIdForNewAccount(seedProfile);
+  const account = {
+    id: generateAccountId(),
+    username: safeUsername,
+    profileId,
+    password: createPasswordRecord(password),
+    createdAt: nowMs,
+    updatedAt: nowMs,
+    lastLoginAt: nowMs
+  };
+  accountStore.accounts[safeUsername] = account;
+  markAccountsDirty(nowMs);
+  const profile = getOrCreatePersistentProfile(profileId, seedProfile);
+  return { ok: true, account, profile };
 }
 
 function getOrCreatePersistentProfile(profileId, seedProfile = {}) {
@@ -2074,6 +2472,351 @@ function sendBaseState(player, message = null) {
 function sendBaseError(player, message) {
   sendJson(player.socket, {
     type: "base_error",
+    message
+  });
+}
+
+function sendAuthState(player, options = {}) {
+  sendJson(player.socket, {
+    type: "auth_state",
+    authenticated: options.authenticated === true,
+    username:
+      typeof options.username === "string" && options.username.length > 0
+        ? options.username
+        : null,
+    sessionToken:
+      typeof options.sessionToken === "string" && options.sessionToken.length > 0
+        ? options.sessionToken
+        : null,
+    message:
+      typeof options.message === "string" && options.message.length > 0
+        ? options.message
+        : null,
+    code:
+      typeof options.code === "string" && options.code.length > 0
+        ? options.code
+        : null,
+    profile: options.profile || null
+  });
+}
+
+function normalizeIncomingPilotProfile(input = {}) {
+  const fallbackName = sanitizePlayerName(input.name, "Pilot");
+  return {
+    name: fallbackName,
+    shipId: sanitizeShipId(input.shipId || DEFAULT_SHIP_ID),
+    legacyProfileId: sanitizeProfileId(
+      input.legacyProfileId || input.profileId,
+      null
+    )
+  };
+}
+
+function setNextAuthAttemptAt(player, nowMs = Date.now()) {
+  player.nextAuthAttemptAt = nowMs + AUTH_ATTEMPT_INTERVAL_MS;
+}
+
+function invalidateSessionHash(tokenHash, nowMs = Date.now()) {
+  if (
+    typeof tokenHash !== "string" ||
+    tokenHash.length === 0 ||
+    !accountStore.sessions[tokenHash]
+  ) {
+    return;
+  }
+  delete accountStore.sessions[tokenHash];
+  markAccountsDirty(nowMs);
+}
+
+function enterAuthenticatedPlayerWorld(player, nowMs = Date.now()) {
+  const publicRoom = getPublicRoom(nowMs);
+  const previousRoomId = player.roomId;
+  movePlayerToRoom(player, publicRoom);
+  applySpawnTransform(
+    player,
+    getBaseSpawnTransform(player.homeBaseId || STARTER_BASE_ID)
+  );
+  if (previousRoomId && previousRoomId !== publicRoom.id) {
+    removeRoomIfUnused(previousRoomId);
+  }
+  player.keys = getInitialKeys();
+  player.respawnUntil = nowMs + RESPAWN_INVULNERABILITY_MS;
+  player.lastImpactAt = nowMs;
+  player.lastImpactType = "respawn";
+  sendRoomState(player, publicRoom, "Entered public world.");
+}
+
+function authenticatePlayerWithAccount(
+  player,
+  account,
+  incomingProfile = {},
+  sessionPayload = null,
+  nowMs = Date.now(),
+  successMessage = "Authentication complete."
+) {
+  if (!player || !account) {
+    return false;
+  }
+
+  if (!sanitizeProfileId(account.profileId, null)) {
+    account.profileId = generateProfileId();
+    account.updatedAt = nowMs;
+    markAccountsDirty(nowMs);
+  }
+
+  const existingPlayer = findPlayerUsingProfile(account.profileId, player.id);
+  if (existingPlayer) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "account_in_use",
+      message: "This account is already active in another session."
+    });
+    return false;
+  }
+
+  const profile = getOrCreatePersistentProfile(account.profileId, incomingProfile);
+  applyIncomingProfileChoice(profile, incomingProfile);
+  recalculateProfileRank(profile);
+  profile.updatedAt = nowMs;
+  markProfilesDirty(nowMs);
+
+  syncPlayerFromProfile(player, profile);
+  player.authenticated = true;
+  player.accountId = account.id;
+  player.accountUsername = account.username;
+  player.authSessionHash = sessionPayload?.tokenHash || null;
+  player.profileLocked = true;
+  setNextAuthAttemptAt(player, nowMs);
+
+  enterAuthenticatedPlayerWorld(player, nowMs);
+  sendAuthState(player, {
+    authenticated: true,
+    username: account.username,
+    sessionToken: sessionPayload?.token || null,
+    message: successMessage,
+    profile: buildProfileSnapshot(profile)
+  });
+  sendProfileState(player, "Profile synchronized.");
+  sendBaseState(player, "Navigation grid ready.");
+  return true;
+}
+
+function handleAuthRegister(player, message, nowMs = Date.now()) {
+  if (!player) {
+    return;
+  }
+  if (nowMs < Math.max(0, Number(player.nextAuthAttemptAt) || 0)) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "cooldown",
+      message: "Please wait a moment before the next auth attempt."
+    });
+    return;
+  }
+  setNextAuthAttemptAt(player, nowMs);
+
+  const incomingProfile = normalizeIncomingPilotProfile(message.profile || {});
+  const created = createAccount(message.username, message.password, incomingProfile, nowMs);
+  if (!created.ok) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "register_failed",
+      message: created.message
+    });
+    return;
+  }
+
+  const sessionPayload = createAccountSession(created.account, nowMs);
+  if (
+    !authenticatePlayerWithAccount(
+      player,
+      created.account,
+      incomingProfile,
+      sessionPayload,
+      nowMs,
+      `Account ${created.account.username} ready.`
+    )
+  ) {
+    invalidateSessionHash(sessionPayload.tokenHash, nowMs);
+  }
+}
+
+function handleAuthLogin(player, message, nowMs = Date.now()) {
+  if (!player) {
+    return;
+  }
+  if (nowMs < Math.max(0, Number(player.nextAuthAttemptAt) || 0)) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "cooldown",
+      message: "Please wait a moment before the next auth attempt."
+    });
+    return;
+  }
+  setNextAuthAttemptAt(player, nowMs);
+
+  const username = sanitizeAccountUsername(message.username, null);
+  const account = getAccountByUsername(username);
+  if (!account || !verifyPasswordRecord(message.password, account.password)) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "invalid_credentials",
+      message: "Invalid username or password."
+    });
+    return;
+  }
+
+  account.lastLoginAt = nowMs;
+  account.updatedAt = nowMs;
+  markAccountsDirty(nowMs);
+  const sessionPayload = createAccountSession(account, nowMs);
+  const incomingProfile = normalizeIncomingPilotProfile(message.profile || {});
+  if (
+    !authenticatePlayerWithAccount(
+      player,
+      account,
+      incomingProfile,
+      sessionPayload,
+      nowMs,
+      `Signed in as ${account.username}.`
+    )
+  ) {
+    invalidateSessionHash(sessionPayload.tokenHash, nowMs);
+  }
+}
+
+function handleAuthResume(player, message, nowMs = Date.now()) {
+  if (!player) {
+    return;
+  }
+  if (nowMs < Math.max(0, Number(player.nextAuthAttemptAt) || 0)) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "cooldown",
+      message: "Please wait a moment before the next auth attempt."
+    });
+    return;
+  }
+  setNextAuthAttemptAt(player, nowMs);
+
+  const resolved = getAccountForSessionToken(message.sessionToken, nowMs);
+  if (!resolved?.account) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "session_expired",
+      message: "Saved session expired. Sign in again."
+    });
+    return;
+  }
+
+  const incomingProfile = normalizeIncomingPilotProfile(message.profile || {});
+  authenticatePlayerWithAccount(
+    player,
+    resolved.account,
+    incomingProfile,
+    {
+      token: sanitizeSessionToken(message.sessionToken),
+      tokenHash: resolved.tokenHash
+    },
+    nowMs,
+    `Resumed session for ${resolved.account.username}.`
+  );
+}
+
+function handleAuthResetPassword(player, message, nowMs = Date.now()) {
+  if (!player) {
+    return;
+  }
+  if (nowMs < Math.max(0, Number(player.nextAuthAttemptAt) || 0)) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "cooldown",
+      message: "Please wait a moment before the next auth attempt."
+    });
+    return;
+  }
+  setNextAuthAttemptAt(player, nowMs);
+
+  const username = sanitizeAccountUsername(message.username, null);
+  const account = getAccountByUsername(username);
+  if (!account) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "reset_failed",
+      message: "Account not found for password reset."
+    });
+    return;
+  }
+
+  const passwordError = validatePasswordStrength(message.password);
+  if (passwordError) {
+    sendAuthState(player, {
+      authenticated: false,
+      code: "reset_failed",
+      message: passwordError
+    });
+    return;
+  }
+
+  account.password = createPasswordRecord(message.password);
+  account.updatedAt = nowMs;
+  account.lastLoginAt = nowMs;
+  invalidateSessionsForUsername(account.username, nowMs);
+  markAccountsDirty(nowMs);
+
+  const activePlayer = findPlayerUsingProfile(account.profileId, player.id);
+  if (activePlayer) {
+    handleAuthLogout(
+      activePlayer,
+      nowMs,
+      "Account password was reset in another session.",
+      "session_revoked"
+    );
+  }
+
+  const sessionPayload = createAccountSession(account, nowMs);
+  const incomingProfile = normalizeIncomingPilotProfile(message.profile || {});
+  if (
+    !authenticatePlayerWithAccount(
+      player,
+      account,
+      incomingProfile,
+      sessionPayload,
+      nowMs,
+      `Password reset for ${account.username}.`
+    )
+  ) {
+    invalidateSessionHash(sessionPayload.tokenHash, nowMs);
+  }
+}
+
+function handleAuthLogout(
+  player,
+  nowMs = Date.now(),
+  message = "Signed out.",
+  code = "signed_out"
+) {
+  if (!player) {
+    return;
+  }
+  const roomId = player.roomId;
+  if (roomId && rooms[roomId]) {
+    rooms[roomId].playerIds.delete(player.id);
+    if (rooms[roomId].ownerId === player.id) {
+      rooms[roomId].ownerId = getRoomPlayerIds(rooms[roomId])[0] || null;
+    }
+    removeRoomIfUnused(roomId);
+  }
+  player.roomId = null;
+  invalidateSessionHash(player.authSessionHash, nowMs);
+  player.authSessionHash = null;
+  player.authenticated = false;
+  player.accountId = null;
+  player.accountUsername = null;
+  player.profileLocked = false;
+  sendAuthState(player, {
+    authenticated: false,
+    code,
     message
   });
 }
@@ -3951,6 +4694,8 @@ function parseInputKeys(input) {
     e: Boolean(input?.e ?? fallback.e),
     up: Boolean(input?.up ?? fallback.up),
     down: Boolean(input?.down ?? fallback.down),
+    lookYaw: clamp(Number(input?.lookYaw ?? fallback.lookYaw) || 0, -1, 1),
+    lookPitch: clamp(Number(input?.lookPitch ?? fallback.lookPitch) || 0, -1, 1),
     shift: Boolean(input?.shift ?? fallback.shift),
     space: Boolean(input?.space ?? fallback.space)
   };
@@ -4164,21 +4909,27 @@ function simulatePlayer(player, dt, nowMs) {
     : 1;
   const speedCapMultiplier = turboData ? turboData.maxSpeedMultiplier : 1;
 
-  const yawInput = (keys.a ? 1 : 0) + (keys.d ? -1 : 0);
-  const pitchInput = (keys.up ? 1 : 0) + (keys.down ? -1 : 0);
+  const keyboardYawInput = clamp((keys.a ? 1 : 0) + (keys.d ? -1 : 0), -1, 1);
+  const keyboardPitchInput = clamp((keys.up ? 1 : 0) + (keys.down ? -1 : 0), -1, 1);
+  const mouseYawInput = clamp(Number(keys.lookYaw) || 0, -1, 1);
+  const mousePitchInput = clamp(Number(keys.lookPitch) || 0, -1, 1);
   const rollInput = (keys.q ? -1 : 0) + (keys.e ? 1 : 0);
-  const yawTarget = yawInput * YAW_RATE;
-  const pitchTarget = pitchInput * PITCH_RATE;
+  const yawTarget =
+    keyboardYawInput * YAW_RATE +
+    mouseYawInput * YAW_RATE * MOUSE_LOOK_YAW_RATE_MULTIPLIER;
+  const pitchTarget =
+    keyboardPitchInput * PITCH_RATE +
+    mousePitchInput * PITCH_RATE * MOUSE_LOOK_PITCH_RATE_MULTIPLIER;
   const rollTarget = rollInput * ROLL_RATE;
 
   angularVel.yaw = THREEStyleDamp(angularVel.yaw, yawTarget, ANGULAR_RESPONSE, dt);
   angularVel.pitch = THREEStyleDamp(angularVel.pitch, pitchTarget, ANGULAR_RESPONSE, dt);
   angularVel.roll = THREEStyleDamp(angularVel.roll, rollTarget, ANGULAR_RESPONSE, dt);
 
-  if (yawInput === 0) {
+  if (keyboardYawInput === 0 && Math.abs(mouseYawInput) < 1e-4) {
     angularVel.yaw = exponentialDamping(angularVel.yaw, ANGULAR_DAMPING, dt);
   }
-  if (pitchInput === 0) {
+  if (keyboardPitchInput === 0 && Math.abs(mousePitchInput) < 1e-4) {
     angularVel.pitch = exponentialDamping(angularVel.pitch, ANGULAR_DAMPING, dt);
   }
   if (rollInput === 0) {
@@ -4288,6 +5039,9 @@ function shouldIncludePlayerForViewer(viewer, target) {
   if (!viewer || !target) {
     return false;
   }
+  if (viewer.authenticated !== true || target.authenticated !== true) {
+    return false;
+  }
   if (viewer.id === target.id) {
     return true;
   }
@@ -4308,6 +5062,9 @@ function buildSnapshot(nowMs, viewer) {
   for (let i = 0; i < playerIds.length; i += 1) {
     const id = playerIds[i];
     const player = players[id];
+    if (!player || player.authenticated !== true) {
+      continue;
+    }
     if (!shouldIncludePlayerForViewer(viewer, player)) {
       continue;
     }
@@ -4571,7 +5328,11 @@ function broadcastSnapshots(serverTimeMs) {
       for (let j = 0; j < playerIds.length; j += 1) {
         const playerId = playerIds[j];
         const player = players[playerId];
-        if (!player || player.socket.readyState !== WebSocket.OPEN) {
+        if (
+          !player ||
+          player.authenticated !== true ||
+          player.socket.readyState !== WebSocket.OPEN
+        ) {
           continue;
         }
 
@@ -4645,19 +5406,19 @@ function tickSimulation() {
     });
   }
 
-  flushProfilesIfNeeded(now);
+  flushPersistentStoresIfNeeded(now);
   broadcastSnapshots(now);
 }
 
 getPublicRoom(lastTickAt);
 
 process.on("SIGINT", () => {
-  flushProfilesIfNeeded(Date.now(), true);
+  flushPersistentStoresIfNeeded(Date.now(), true);
   process.exit(0);
 });
 
 process.on("SIGTERM", () => {
-  flushProfilesIfNeeded(Date.now(), true);
+  flushPersistentStoresIfNeeded(Date.now(), true);
   process.exit(0);
 });
 
@@ -4673,10 +5434,9 @@ wss.on("connection", (socket, request) => {
   player.name = defaultPlayerName(playerId);
   player.shipId = DEFAULT_SHIP_ID;
   players[playerId] = player;
-  movePlayerToRoom(player, roomState);
 
   console.log(
-    `[server] client ${playerId} connected from ${clientAddress} into ${roomState.id}`
+    `[server] client ${playerId} connected from ${clientAddress} awaiting auth`
   );
 
   socket.send(
@@ -4685,15 +5445,8 @@ wss.on("connection", (socket, request) => {
       playerId,
       roomId: roomState.id,
       room: buildRoomSummary(roomState),
-      profile: {
-        id: null,
-        name: player.name,
-        shipId: player.shipId,
-        xp: 0,
-        level: 1,
-        title: TITLE_BANDS[0].title,
-        badgeTier: TITLE_BANDS[0].badgeTier
-      }
+      profile: null,
+      authRequired: true
     })
   );
 
@@ -4709,80 +5462,101 @@ wss.on("connection", (socket, request) => {
       return;
     }
 
+    const currentPlayer = players[playerId];
+    const nowMs = Date.now();
+
+    if (message.type === "auth_register") {
+      handleAuthRegister(currentPlayer, message, nowMs);
+      return;
+    }
+
+    if (message.type === "auth_login") {
+      handleAuthLogin(currentPlayer, message, nowMs);
+      return;
+    }
+
+    if (message.type === "auth_resume") {
+      handleAuthResume(currentPlayer, message, nowMs);
+      return;
+    }
+
+    if (message.type === "auth_reset_password") {
+      handleAuthResetPassword(currentPlayer, message, nowMs);
+      return;
+    }
+
+    if (message.type === "auth_logout") {
+      handleAuthLogout(currentPlayer, nowMs);
+      return;
+    }
+
+    if (currentPlayer.authenticated !== true) {
+      sendAuthState(currentPlayer, {
+        authenticated: false,
+        code: "auth_required",
+        message: "Sign in before entering the sector."
+      });
+      return;
+    }
+
     if (message.type === "input") {
-      const player = players[playerId];
       const nextSeq = Math.max(0, Math.floor(Number(message.seq) || 0));
       if (nextSeq > 0) {
-        if (nextSeq < player.lastInputSeq) {
+        if (nextSeq < currentPlayer.lastInputSeq) {
           return;
         }
-        player.lastInputSeq = nextSeq;
-        player.lastInputClientTimeMs = Math.max(
+        currentPlayer.lastInputSeq = nextSeq;
+        currentPlayer.lastInputClientTimeMs = Math.max(
           0,
           Number(message.clientTimeMs) || 0
         );
       }
-      player.keys = parseInputKeys(message.keys);
+      currentPlayer.keys = parseInputKeys(message.keys);
       return;
     }
 
     if (message.type === "fire") {
-      const player = players[playerId];
-      const roomState = player ? rooms[player.roomId] : null;
-      if (player && roomState) {
-        withRoomState(roomState, () => {
-          tryPlayerFire(player, Date.now());
+      const currentRoom = currentPlayer ? rooms[currentPlayer.roomId] : null;
+      if (currentPlayer && currentRoom) {
+        withRoomState(currentRoom, () => {
+          tryPlayerFire(currentPlayer, nowMs);
         });
       }
       return;
     }
 
-    if (message.type === "set_profile") {
-      if (!players[playerId].profileLocked) {
-        const profile = bindPersistentProfileToPlayer(players[playerId], message.profile);
-        applySpawnTransform(
-          players[playerId],
-          getBaseSpawnTransform(profile.homeBaseId || STARTER_BASE_ID)
-        );
-        players[playerId].profileLocked = true;
-        sendProfileState(players[playerId], "Profile synchronized.");
-        sendBaseState(players[playerId], "Navigation grid ready.");
-      }
-      return;
-    }
-
     if (message.type === "party_create") {
-      createPartyForPlayer(players[playerId]);
+      createPartyForPlayer(currentPlayer);
       return;
     }
 
     if (message.type === "party_join") {
-      joinPartyForPlayer(players[playerId], message.code);
+      joinPartyForPlayer(currentPlayer, message.code);
       return;
     }
 
     if (message.type === "room_create") {
-      createPrivateRoomForPlayer(players[playerId]);
+      createPrivateRoomForPlayer(currentPlayer);
       return;
     }
 
     if (message.type === "room_join") {
-      joinPrivateRoomForPlayer(players[playerId], message.code);
+      joinPrivateRoomForPlayer(currentPlayer, message.code);
       return;
     }
 
     if (message.type === "room_leave_public") {
-      movePlayerToPublicRoom(players[playerId]);
+      movePlayerToPublicRoom(currentPlayer);
       return;
     }
 
     if (message.type === "set_home_base") {
-      setPlayerHomeBase(players[playerId], message.baseId, Date.now());
+      setPlayerHomeBase(currentPlayer, message.baseId, nowMs);
       return;
     }
 
     if (message.type === "teleport_base") {
-      teleportPlayerToBase(players[playerId], message.baseId, Date.now());
+      teleportPlayerToBase(currentPlayer, message.baseId, nowMs);
     }
   });
 
@@ -4800,7 +5574,7 @@ wss.on("connection", (socket, request) => {
       detachFromJoinedParty(currentPlayer);
     }
     const roomId = currentPlayer.roomId;
-    flushProfilesIfNeeded(Date.now(), true);
+    flushPersistentStoresIfNeeded(Date.now(), true);
     if (roomId && rooms[roomId]) {
       rooms[roomId].playerIds.delete(playerId);
       if (rooms[roomId].ownerId === playerId) {

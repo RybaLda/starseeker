@@ -1,7 +1,10 @@
 import * as THREE from "three";
 
 const PROFILE_STORAGE_KEY = "starseeker.profile.v1";
+const AUTH_STORAGE_KEY = "starseeker.auth.v1";
 const UI_STORAGE_KEY = "starseeker.ui.v1";
+const CONTROL_STORAGE_KEY = "starseeker.controls.v1";
+const LANGUAGE_STORAGE_KEY = "starseeker.language.v1";
 const LOCAL_WS_PORT = 8081;
 const DEFAULT_WS_PATH = "/ws";
 const DEFAULT_PICKUP_RADIUS = 1.5;
@@ -12,6 +15,67 @@ const HOTSPOT_DEFAULT_DURATION_MS = 40000;
 const COMET_EVENT_ACTIVE_MS = 8600;
 const ANOMALY_LIFETIME_MS = 26000;
 const MAX_LEVEL = 50;
+const ACCOUNT_USERNAME_MIN_LENGTH = 3;
+const ACCOUNT_USERNAME_MAX_LENGTH = 24;
+const PASSWORD_MIN_LENGTH = 12;
+const PASSWORD_MAX_LENGTH = 128;
+const GENERATED_PASSWORD_LENGTH = 18;
+const FLIGHT_CONTROL_MODE_KEYS = "keys";
+const FLIGHT_CONTROL_MODE_MOUSE = "mouse";
+const MOUSE_SENSITIVITY_MIN = 0.35;
+const MOUSE_SENSITIVITY_MAX = 2.4;
+const DEFAULT_MOUSE_SENSITIVITY = 1;
+const DEFAULT_AUDIO_LEVELS = {
+  music: 1,
+  ui: 1,
+  events: 1
+};
+const DEFAULT_LANGUAGE = "en";
+const LANGUAGE_OPTIONS = [
+  { id: "en", label: "English", nativeLabel: "English", flag: "🇬🇧", short: "EN" },
+  { id: "ru", label: "Russian", nativeLabel: "Русский", flag: "🇷🇺", short: "RU" },
+  { id: "es", label: "Spanish", nativeLabel: "Español", flag: "🇪🇸", short: "ES" }
+];
+const MOVEMENT_BINDING_ACTIONS = [
+  "thrustForward",
+  "thrustBackward",
+  "yawLeft",
+  "yawRight",
+  "pitchUp",
+  "pitchDown",
+  "rollLeft",
+  "rollRight",
+  "afterburner",
+  "brake"
+];
+const DEFAULT_KEY_BINDINGS = {
+  thrustForward: "KeyW",
+  thrustBackward: "KeyS",
+  yawLeft: "KeyA",
+  yawRight: "KeyD",
+  pitchUp: "ArrowUp",
+  pitchDown: "ArrowDown",
+  rollLeft: "KeyQ",
+  rollRight: "KeyE",
+  afterburner: "ShiftLeft",
+  brake: "Space",
+  fire: "KeyF",
+  toggleFlightMode: "KeyM"
+};
+const REBINDABLE_ACTIONS = [
+  { id: "thrustForward", label: "Thrust forward" },
+  { id: "thrustBackward", label: "Thrust backward" },
+  { id: "yawLeft", label: "Yaw left" },
+  { id: "yawRight", label: "Yaw right" },
+  { id: "pitchUp", label: "Pitch up" },
+  { id: "pitchDown", label: "Pitch down" },
+  { id: "rollLeft", label: "Roll left" },
+  { id: "rollRight", label: "Roll right" },
+  { id: "afterburner", label: "Afterburner" },
+  { id: "brake", label: "Brake" },
+  { id: "fire", label: "Fire" },
+  { id: "toggleFlightMode", label: "Toggle mouse flight" }
+];
 const EFFECT_DURATION_MS = {
   turbo: 9000,
   shield: 14000,
@@ -30,6 +94,317 @@ const SHIP_OPTIONS = [
 const SHIP_OPTION_MAP = Object.fromEntries(
   SHIP_OPTIONS.map((option) => [option.id, option])
 );
+const TRANSLATIONS = {
+  en: {
+    "lang.label": "Language",
+    "ui.account": "Account",
+    "ui.resume": "Resume",
+    "ui.signIn": "Sign in",
+    "ui.reset": "Reset",
+    "ui.create": "Create",
+    "ui.forget": "Forget",
+    "ui.generate": "Generate",
+    "ui.show": "Show",
+    "ui.hide": "Hide",
+    "ui.pilot": "Pilot",
+    "ui.crew": "Crew",
+    "ui.room": "Room",
+    "ui.rejoin": "Rejoin",
+    "ui.private": "Private",
+    "ui.public": "Public",
+    "ui.copy": "Copy",
+    "ui.join": "Join",
+    "ui.launch": "Launch",
+    "ui.career": "Dossier",
+    "ui.settings": "Settings",
+    "ui.controls": "Controls",
+    "ui.audio": "Audio",
+    "ui.bindings": "Bindings",
+    "ui.controlsSettings": "control settings",
+    "ui.audioSettings": "audio settings",
+    "ui.bindingSettings": "key settings",
+    "ui.profile": "Profile",
+    "ui.contracts": "Contracts",
+    "ui.bases": "Bases",
+    "ui.mouseSensitivity": "Mouse sensitivity",
+    "ui.music": "Music",
+    "ui.interface": "Interface",
+    "ui.events": "Events",
+    "ui.resetDefaultAudio": "Reset default audio",
+    "ui.resetDefaultKeys": "Reset key settings",
+    "ui.setHome": "Set Home",
+    "ui.teleport": "Teleport",
+    "ui.partyCode": "Party code",
+    "ui.role": "Role",
+    "ui.serverOffline": "Server offline",
+    "ui.allChainsCompleted": "All current chains completed.",
+    "ui.none": "none",
+    "ui.home": "Home",
+    "ui.docked": "Docked",
+    "ui.undiscovered": "undiscovered",
+    "ui.discovered": "discovered",
+    "ui.stillDark": "still dark",
+    "ui.solo": "solo",
+    "ui.leader": "leader",
+    "ui.memberOf": "member of {leader}",
+    "ui.publicWorld": "Public world",
+    "ui.privateRoom": "Private {code}",
+    "ui.host": "host {owner}",
+    "ui.level": "Level {level}",
+    "ui.rankCapped": "Rank capped at level 50.",
+    "ui.lootStats": "Loot {loot} · Rocks {rocks} · Missions {missions} · Bases {bases}",
+    "ui.discoveredSummary": "Discovered {found}/{total} bases",
+    "ui.discoveredSummaryDark": "Discovered {found}/{total} bases · {dark} still dark",
+    "ui.dockedNone": "Docked none",
+    "ui.pilotsCount": "Pilots {count}",
+    "ui.you": "you",
+    "ui.party": "party",
+    "ui.connected": "connected",
+    "ui.disconnected": "disconnected",
+    "ui.pickup": "PICKUP {radius}u",
+    "ui.respawnSafe": "RESPAWN SAFE {seconds}s",
+    "ui.flightKeys": "Controls: Keys",
+    "ui.flightMouse": "Controls: Mouse",
+    "ui.mouseCapture": "Click scene to capture",
+    "ui.mouseRelease": "Esc release",
+    "ui.mouseToggle": "{key} toggle",
+    "ui.thrust": "thrust",
+    "ui.yaw": "yaw",
+    "ui.pitch": "pitch",
+    "ui.roll": "roll",
+    "ui.afterburner": "afterburner",
+    "ui.brake": "brake",
+    "ui.fire": "fire",
+    "ui.mouseAimSteer": "Mouse aim steer",
+    "ui.loginPlaceholder": "Login",
+    "ui.passwordPlaceholder": "Password",
+    "ui.repeatPasswordPlaceholder": "Repeat password",
+    "ui.newPasswordPlaceholder": "New password",
+    "ui.repeatNewPasswordPlaceholder": "Repeat new password",
+    "ui.pilotNamePlaceholder": "Pilot name",
+    "ui.partyCodePlaceholder": "Party code",
+    "ui.roomCodePlaceholder": "Room code",
+    "ui.pressKey": "Press key...",
+    "ui.unknownRelay": "Unknown Relay",
+    "ui.soundLevelsRestored": "Default audio levels restored.",
+    "ui.keyLayoutRestored": "Default key layout restored.",
+    "ui.bindingCancelled": "Binding capture cancelled.",
+    "ui.boundPrefix": "Bound",
+    "preflight.subtitle": "Sign in or create an account, then choose your pilot name and ship for the sortie.",
+    "preflight.profileHint": "Selected pilot name and ship stay fixed for the current sortie.",
+    "preflight.actionHint": "Change your pilot name or ship before the next sortie.",
+    "auth.hintResume": "Saved session for {username}. Launch continues with the current account.",
+    "auth.hintReset": "Reset password without email. This replaces the account password and signs out older sessions.",
+    "auth.hintRegister": "Create a persistent account. Password: 12+ chars with upper, lower, digit and symbol.",
+    "auth.hintLogin": "Sign in with your account. Progress is restored from the server profile."
+  },
+  ru: {
+    "lang.label": "Язык",
+    "ui.account": "Аккаунт",
+    "ui.resume": "Продолжить",
+    "ui.signIn": "Войти",
+    "ui.reset": "Сброс",
+    "ui.create": "Создать",
+    "ui.forget": "Забыть",
+    "ui.generate": "Сгенерировать",
+    "ui.show": "Показать",
+    "ui.hide": "Скрыть",
+    "ui.pilot": "Пилот",
+    "ui.crew": "Команда",
+    "ui.room": "Комната",
+    "ui.rejoin": "Перезаход",
+    "ui.private": "Приватная",
+    "ui.public": "Общий мир",
+    "ui.copy": "Копировать",
+    "ui.join": "Присоединиться",
+    "ui.launch": "Вылет",
+    "ui.career": "Досье",
+    "ui.settings": "Настройки",
+    "ui.controls": "Управление",
+    "ui.audio": "Звук",
+    "ui.bindings": "Клавиши",
+    "ui.controlsSettings": "настройки управления",
+    "ui.audioSettings": "настройки звука",
+    "ui.bindingSettings": "настройки клавиш",
+    "ui.profile": "Профиль",
+    "ui.contracts": "Контракты",
+    "ui.bases": "Базы",
+    "ui.mouseSensitivity": "Чувствительность мыши",
+    "ui.music": "Музыка",
+    "ui.interface": "Интерфейс",
+    "ui.events": "События",
+    "ui.resetDefaultAudio": "Сбросить настройки звука",
+    "ui.resetDefaultKeys": "Сбросить настройки клавиш",
+    "ui.setHome": "Сделать домом",
+    "ui.teleport": "Телепорт",
+    "ui.partyCode": "Код группы",
+    "ui.role": "Роль",
+    "ui.serverOffline": "Сервер недоступен",
+    "ui.allChainsCompleted": "Все текущие цепочки завершены.",
+    "ui.none": "нет",
+    "ui.home": "Дом",
+    "ui.docked": "На базе",
+    "ui.undiscovered": "не открыта",
+    "ui.discovered": "открыта",
+    "ui.stillDark": "ещё не открыты",
+    "ui.solo": "соло",
+    "ui.leader": "лидер",
+    "ui.memberOf": "участник {leader}",
+    "ui.publicWorld": "Общий мир",
+    "ui.privateRoom": "Приватная {code}",
+    "ui.host": "хост {owner}",
+    "ui.level": "Уровень {level}",
+    "ui.rankCapped": "Ранг достиг максимума: уровень 50.",
+    "ui.lootStats": "Лут {loot} · Камни {rocks} · Миссии {missions} · Базы {bases}",
+    "ui.discoveredSummary": "Открыто баз {found}/{total}",
+    "ui.discoveredSummaryDark": "Открыто баз {found}/{total} · ещё не открыты {dark}",
+    "ui.dockedNone": "На базе: нет",
+    "ui.pilotsCount": "Пилоты {count}",
+    "ui.you": "вы",
+    "ui.party": "группа",
+    "ui.connected": "в сети",
+    "ui.disconnected": "не в сети",
+    "ui.pickup": "ПОДБОР {radius}u",
+    "ui.respawnSafe": "ВОЗРОЖДЕНИЕ {seconds}s",
+    "ui.flightKeys": "Управление: Клавиши",
+    "ui.flightMouse": "Управление: Мышь",
+    "ui.mouseCapture": "Клик по сцене для захвата",
+    "ui.mouseRelease": "Esc отпустить",
+    "ui.mouseToggle": "{key} переключить",
+    "ui.thrust": "тяга",
+    "ui.yaw": "рысканье",
+    "ui.pitch": "тангаж",
+    "ui.roll": "крен",
+    "ui.afterburner": "форсаж",
+    "ui.brake": "тормоз",
+    "ui.fire": "огонь",
+    "ui.mouseAimSteer": "Наведение мышью",
+    "ui.loginPlaceholder": "Логин",
+    "ui.passwordPlaceholder": "Пароль",
+    "ui.repeatPasswordPlaceholder": "Повторите пароль",
+    "ui.newPasswordPlaceholder": "Новый пароль",
+    "ui.repeatNewPasswordPlaceholder": "Повторите новый пароль",
+    "ui.pilotNamePlaceholder": "Имя пилота",
+    "ui.partyCodePlaceholder": "Код группы",
+    "ui.roomCodePlaceholder": "Код комнаты",
+    "ui.pressKey": "Нажмите клавишу...",
+    "ui.unknownRelay": "Неизвестная станция",
+    "ui.soundLevelsRestored": "Стандартные уровни звука восстановлены.",
+    "ui.keyLayoutRestored": "Стандартная раскладка восстановлена.",
+    "ui.bindingCancelled": "Назначение отменено.",
+    "ui.boundPrefix": "Назначено",
+    "preflight.subtitle": "Войдите или создайте аккаунт, затем выберите имя пилота и корабль для вылета.",
+    "preflight.profileHint": "Выбранные имя и корабль фиксируются в рамках текущего вылета.",
+    "preflight.actionHint": "Сменить имя или корабль можно перед следующим вылетом.",
+    "auth.hintResume": "Сохранённая сессия для {username}. Вылет продолжится с текущим аккаунтом.",
+    "auth.hintReset": "Сброс пароля без почты. Новый пароль заменит старый и завершит прежние сессии.",
+    "auth.hintRegister": "Создайте постоянный аккаунт. Пароль: 12+ символов, верхний и нижний регистр, цифра и символ.",
+    "auth.hintLogin": "Войдите в аккаунт. Прогресс будет восстановлен из серверного профиля."
+  },
+  es: {
+    "lang.label": "Idioma",
+    "ui.account": "Cuenta",
+    "ui.resume": "Reanudar",
+    "ui.signIn": "Entrar",
+    "ui.reset": "Restablecer",
+    "ui.create": "Crear",
+    "ui.forget": "Olvidar",
+    "ui.generate": "Generar",
+    "ui.show": "Mostrar",
+    "ui.hide": "Ocultar",
+    "ui.pilot": "Piloto",
+    "ui.crew": "Grupo",
+    "ui.room": "Sala",
+    "ui.rejoin": "Reingresar",
+    "ui.private": "Privada",
+    "ui.public": "Público",
+    "ui.copy": "Copiar",
+    "ui.join": "Unirse",
+    "ui.launch": "Salida",
+    "ui.career": "Dosier",
+    "ui.settings": "Ajustes",
+    "ui.controls": "Controles",
+    "ui.audio": "Audio",
+    "ui.bindings": "Teclas",
+    "ui.controlsSettings": "ajustes de control",
+    "ui.audioSettings": "ajustes de audio",
+    "ui.bindingSettings": "ajustes de teclas",
+    "ui.profile": "Perfil",
+    "ui.contracts": "Contratos",
+    "ui.bases": "Bases",
+    "ui.mouseSensitivity": "Sensibilidad del ratón",
+    "ui.music": "Música",
+    "ui.interface": "Interfaz",
+    "ui.events": "Eventos",
+    "ui.resetDefaultAudio": "Restablecer ajustes de audio",
+    "ui.resetDefaultKeys": "Restablecer ajustes de teclas",
+    "ui.setHome": "Fijar base",
+    "ui.teleport": "Teletransporte",
+    "ui.partyCode": "Código de grupo",
+    "ui.role": "Rol",
+    "ui.serverOffline": "Servidor fuera de línea",
+    "ui.allChainsCompleted": "Todas las cadenas actuales están completadas.",
+    "ui.none": "ninguno",
+    "ui.home": "Base",
+    "ui.docked": "Atracado",
+    "ui.undiscovered": "sin descubrir",
+    "ui.discovered": "descubierta",
+    "ui.stillDark": "aún ocultas",
+    "ui.solo": "solo",
+    "ui.leader": "líder",
+    "ui.memberOf": "miembro de {leader}",
+    "ui.publicWorld": "Mundo público",
+    "ui.privateRoom": "Privada {code}",
+    "ui.host": "anfitrión {owner}",
+    "ui.level": "Nivel {level}",
+    "ui.rankCapped": "Rango máximo alcanzado: nivel 50.",
+    "ui.lootStats": "Botín {loot} · Rocas {rocks} · Misiones {missions} · Bases {bases}",
+    "ui.discoveredSummary": "Bases descubiertas {found}/{total}",
+    "ui.discoveredSummaryDark": "Bases descubiertas {found}/{total} · {dark} aún ocultas",
+    "ui.dockedNone": "Atracado: no",
+    "ui.pilotsCount": "Pilotos {count}",
+    "ui.you": "tú",
+    "ui.party": "grupo",
+    "ui.connected": "conectado",
+    "ui.disconnected": "desconectado",
+    "ui.pickup": "RECOGIDA {radius}u",
+    "ui.respawnSafe": "REAPARICIÓN {seconds}s",
+    "ui.flightKeys": "Control: Teclas",
+    "ui.flightMouse": "Control: Ratón",
+    "ui.mouseCapture": "Haz clic en la escena para capturar",
+    "ui.mouseRelease": "Esc soltar",
+    "ui.mouseToggle": "{key} cambiar",
+    "ui.thrust": "empuje",
+    "ui.yaw": "guiñada",
+    "ui.pitch": "cabeceo",
+    "ui.roll": "alabeo",
+    "ui.afterburner": "poscombustión",
+    "ui.brake": "freno",
+    "ui.fire": "disparo",
+    "ui.mouseAimSteer": "Apuntar con ratón",
+    "ui.loginPlaceholder": "Usuario",
+    "ui.passwordPlaceholder": "Contraseña",
+    "ui.repeatPasswordPlaceholder": "Repite la contraseña",
+    "ui.newPasswordPlaceholder": "Nueva contraseña",
+    "ui.repeatNewPasswordPlaceholder": "Repite la nueva contraseña",
+    "ui.pilotNamePlaceholder": "Nombre del piloto",
+    "ui.partyCodePlaceholder": "Código de grupo",
+    "ui.roomCodePlaceholder": "Código de sala",
+    "ui.pressKey": "Pulsa una tecla...",
+    "ui.unknownRelay": "Relé desconocido",
+    "ui.soundLevelsRestored": "Niveles de audio restaurados.",
+    "ui.keyLayoutRestored": "Asignación predeterminada restaurada.",
+    "ui.bindingCancelled": "Asignación cancelada.",
+    "ui.boundPrefix": "Asignado",
+    "preflight.subtitle": "Inicia sesión o crea una cuenta, y luego elige el nombre del piloto y la nave para la salida.",
+    "preflight.profileHint": "El nombre del piloto y la nave elegidos quedan fijados para la salida actual.",
+    "preflight.actionHint": "Cambia el nombre del piloto o la nave antes de la siguiente salida.",
+    "auth.hintResume": "Sesión guardada para {username}. Entrar reanuda esta cuenta.",
+    "auth.hintReset": "Restablece la contraseña sin correo. Sustituye la contraseña y cierra las sesiones anteriores.",
+    "auth.hintRegister": "Crea una cuenta persistente. Contraseña: 12+ caracteres con mayúscula, minúscula, número y símbolo.",
+    "auth.hintLogin": "Entra con tu cuenta. El progreso se recupera del perfil del servidor."
+  }
+};
 const SHIP_ENGINE_AUDIO = {
   scout: {
     primaryType: "triangle",
@@ -166,6 +541,425 @@ const ASTEROID_BREAK_VARIANTS = [
   { thunk: 104, thunkEnd: 64, noiseA: 620, noiseB: 1320, grains: 4, tail: 0.25, gain: 0.055 }
 ];
 
+function readStoredLanguage() {
+  try {
+    const rawValue = window.localStorage.getItem(LANGUAGE_STORAGE_KEY);
+    if (LANGUAGE_OPTIONS.some((option) => option.id === rawValue)) {
+      return rawValue;
+    }
+  } catch {
+    // Ignore storage failure and fall back to default language.
+  }
+  return DEFAULT_LANGUAGE;
+}
+
+function persistLanguage(languageId) {
+  try {
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, languageId);
+  } catch {
+    // Ignore storage failures and keep runtime state only.
+  }
+}
+
+let currentLanguage = readStoredLanguage();
+
+function getLanguageBundle(languageId = currentLanguage) {
+  return TRANSLATIONS[languageId] || TRANSLATIONS[DEFAULT_LANGUAGE];
+}
+
+function t(key, params = {}) {
+  const bundle = getLanguageBundle();
+  const fallback = TRANSLATIONS[DEFAULT_LANGUAGE][key];
+  const template = bundle[key] || fallback || key;
+  return template.replace(/\{(\w+)\}/g, (_match, token) => {
+    const value = params[token];
+    return value === undefined || value === null ? "" : String(value);
+  });
+}
+
+function localizeRuntimeText(text) {
+  const source = String(text || "");
+  if (currentLanguage === "en" || source.length === 0) {
+    return source;
+  }
+  const exactMap = {
+    "Ready to enter the sector.": currentLanguage === "ru"
+      ? "Готов ко входу в сектор."
+      : "Listo para entrar al sector.",
+    "Saved session removed. Sign in again.": currentLanguage === "ru"
+      ? "Сохранённая сессия удалена. Войдите снова."
+      : "La sesión guardada fue eliminada. Vuelve a iniciar sesión.",
+    "Connecting to sector...": currentLanguage === "ru"
+      ? "Подключение к сектору..."
+      : "Conectando al sector...",
+    "Connected. Authenticating...": currentLanguage === "ru"
+      ? "Подключено. Идёт авторизация..."
+      : "Conectado. Autenticando...",
+    "Connection failed. Check server and launch again.": currentLanguage === "ru"
+      ? "Подключение не удалось. Проверь сервер и попробуй снова."
+      : "La conexión falló. Revisa el servidor y vuelve a intentarlo.",
+    "Create a code or join a friend.": currentLanguage === "ru"
+      ? "Создайте код или присоединитесь к другу."
+      : "Crea un código o únete a un amigo.",
+    "Create or join a party.": currentLanguage === "ru"
+      ? "Создайте группу или войдите в существующую."
+      : "Crea un grupo o únete a uno.",
+    "Public sector is live.": currentLanguage === "ru"
+      ? "Общий сектор активен."
+      : "El sector público está activo.",
+    "Public world unavailable.": currentLanguage === "ru"
+      ? "Общий мир недоступен."
+      : "El mundo público no está disponible.",
+    "Disconnected. Reconnecting...": currentLanguage === "ru"
+      ? "Соединение потеряно. Переподключение..."
+      : "Desconectado. Reconectando...",
+    "Connection error.": currentLanguage === "ru"
+      ? "Ошибка соединения."
+      : "Error de conexión.",
+    "Room services unavailable.": currentLanguage === "ru"
+      ? "Сервисы комнаты недоступны."
+      : "Los servicios de sala no están disponibles.",
+    "Server is disconnected.": currentLanguage === "ru"
+      ? "Сервер отключён."
+      : "El servidor está desconectado.",
+    "Creating code...": currentLanguage === "ru"
+      ? "Создание кода..."
+      : "Creando código...",
+    "Creating private room...": currentLanguage === "ru"
+      ? "Создание приватной комнаты..."
+      : "Creando sala privada...",
+    "Returning to public world...": currentLanguage === "ru"
+      ? "Возврат в общий мир..."
+      : "Volviendo al mundo público...",
+    "Enter a 6-character party code.": currentLanguage === "ru"
+      ? "Введите 6-символьный код группы."
+      : "Introduce un código de grupo de 6 caracteres.",
+    "Enter a 6-character room code.": currentLanguage === "ru"
+      ? "Введите 6-символьный код комнаты."
+      : "Introduce un código de sala de 6 caracteres.",
+    "No private room code to copy.": currentLanguage === "ru"
+      ? "Нет кода приватной комнаты для копирования."
+      : "No hay código de sala privada para copiar.",
+    "No party code to copy.": currentLanguage === "ru"
+      ? "Нет кода группы для копирования."
+      : "No hay código de grupo para copiar.",
+    "Mouse flight released. Keyboard flight active.": currentLanguage === "ru"
+      ? "Мышиный полёт отключён. Активно управление с клавиатуры."
+      : "Vuelo con ratón liberado. Control con teclado activo.",
+    "Profile sync pending.": currentLanguage === "ru"
+      ? "Синхронизация профиля ожидается."
+      : "Sincronización del perfil pendiente.",
+    "Profile ready.": currentLanguage === "ru"
+      ? "Профиль готов."
+      : "Perfil listo.",
+    "Settings synced locally.": currentLanguage === "ru"
+      ? "Настройки сохранены локально."
+      : "Ajustes sincronizados localmente.",
+    "Updating home base...": currentLanguage === "ru"
+      ? "Обновление домашней базы..."
+      : "Actualizando base principal...",
+    "Charging long-range transfer...": currentLanguage === "ru"
+      ? "Зарядка дальнего перехода..."
+      : "Cargando transferencia de largo alcance...",
+    "Account forgotten. Sign in or create a new account.": currentLanguage === "ru"
+      ? "Аккаунт забыт. Войдите или создайте новый."
+      : "Cuenta olvidada. Inicia sesión o crea una nueva.",
+    "Saved session is unavailable. Sign in again.": currentLanguage === "ru"
+      ? "Сохранённая сессия недоступна. Войдите снова."
+      : "La sesión guardada no está disponible. Vuelve a iniciar sesión.",
+    "Saved session expired. Sign in again.": currentLanguage === "ru"
+      ? "Сохранённая сессия истекла. Войдите снова."
+      : "La sesión guardada expiró. Vuelve a iniciar sesión.",
+    "Login must be 3-24 chars: a-z, 0-9, ., _, -.": currentLanguage === "ru"
+      ? "Логин должен быть длиной 3-24 символа: a-z, 0-9, ., _, -."
+      : "El usuario debe tener 3-24 caracteres: a-z, 0-9, ., _, -.",
+    "Password confirmation does not match.": currentLanguage === "ru"
+      ? "Подтверждение пароля не совпадает."
+      : "La confirmación de la contraseña no coincide.",
+    "Invalid username or password.": currentLanguage === "ru"
+      ? "Неверный логин или пароль."
+      : "Usuario o contraseña no válidos.",
+    "This account is already active in another session.": currentLanguage === "ru"
+      ? "Этот аккаунт уже активен в другой сессии."
+      : "Esta cuenta ya está activa en otra sesión.",
+    "Please wait a moment before the next auth attempt.": currentLanguage === "ru"
+      ? "Подождите немного перед следующей попыткой входа."
+      : "Espera un momento antes del siguiente intento de autenticación.",
+    "Account not found for password reset.": currentLanguage === "ru"
+      ? "Аккаунт для сброса пароля не найден."
+      : "No se encontró la cuenta para restablecer la contraseña.",
+    "Enter your password to sign in.": currentLanguage === "ru"
+      ? "Введите пароль для входа."
+      : "Introduce tu contraseña para entrar.",
+    "Enter account password to sign in.": currentLanguage === "ru"
+      ? "Введите пароль аккаунта для входа."
+      : "Introduce la contraseña de la cuenta para entrar.",
+    "Choose a new password for this account.": currentLanguage === "ru"
+      ? "Выберите новый пароль для этого аккаунта."
+      : "Elige una nueva contraseña para esta cuenta.",
+    "Create a persistent account for this pilot.": currentLanguage === "ru"
+      ? "Создайте постоянный аккаунт для этого пилота."
+      : "Crea una cuenta persistente para este piloto.",
+    "Strong password generated and ready to use.": currentLanguage === "ru"
+      ? "Надёжный пароль сгенерирован и готов к использованию."
+      : "Se generó una contraseña segura y está lista para usarse.",
+    "Strong password generated and copied to clipboard.": currentLanguage === "ru"
+      ? "Надёжный пароль сгенерирован и скопирован в буфер."
+      : "Se generó una contraseña segura y se copió al portapapeles.",
+    "Connection lost. Progress will resume on reconnect.": currentLanguage === "ru"
+      ? "Соединение потеряно. Прогресс продолжится после переподключения."
+      : "Se perdió la conexión. El progreso continuará al reconectar.",
+    "Profile services unavailable.": currentLanguage === "ru"
+      ? "Сервисы профиля недоступны."
+      : "Los servicios de perfil no están disponibles.",
+    "Navigation grid ready.": currentLanguage === "ru"
+      ? "Навигационная сетка готова."
+      : "La malla de navegación está lista.",
+    "Authenticated.": currentLanguage === "ru"
+      ? "Авторизация выполнена."
+      : "Autenticado.",
+    "Authentication complete.": currentLanguage === "ru"
+      ? "Авторизация завершена."
+      : "Autenticación completada.",
+    "Private room active.": currentLanguage === "ru"
+      ? "Приватная комната активна."
+      : "La sala privada está activa.",
+    "Public world active.": currentLanguage === "ru"
+      ? "Общий мир активен."
+      : "El mundo público está activo.",
+    "Entered public world.": currentLanguage === "ru"
+      ? "Вы вошли в общий мир."
+      : "Entraste al mundo público.",
+    "Room action failed.": currentLanguage === "ru"
+      ? "Операция комнаты не выполнена."
+      : "La acción de sala falló.",
+    "Party action failed.": currentLanguage === "ru"
+      ? "Операция группы не выполнена."
+      : "La acción de grupo falló.",
+    "Party code ready.": currentLanguage === "ru"
+      ? "Код группы готов."
+      : "Código de grupo listo.",
+    "Joined party.": currentLanguage === "ru"
+      ? "Вы присоединились к группе."
+      : "Te uniste al grupo.",
+    "No active party.": currentLanguage === "ru"
+      ? "Активной группы нет."
+      : "No hay grupo activo.",
+    "Base operation failed.": currentLanguage === "ru"
+      ? "Операция базы не выполнена."
+      : "La operación de base falló.",
+    "Returned to the public sector.": currentLanguage === "ru"
+      ? "Вы вернулись в общий сектор."
+      : "Has vuelto al sector público.",
+    "Choose your next sortie and reconnect.": currentLanguage === "ru"
+      ? "Выберите следующий вылет и подключитесь снова."
+      : "Elige tu siguiente salida y vuelve a conectar.",
+    "Choose your pilot and relaunch when ready.": currentLanguage === "ru"
+      ? "Выберите пилота и выходите в следующий вылет, когда будете готовы."
+      : "Elige tu piloto y vuelve a salir cuando estés listo.",
+    "Generated a strong password. Store it safely before launch.": currentLanguage === "ru"
+      ? "Надёжный пароль создан. Сохраните его перед вылетом."
+      : "Se generó una contraseña segura. Guárdala antes de la salida.",
+    "Profile synchronized.": currentLanguage === "ru"
+      ? "Профиль синхронизирован."
+      : "Perfil sincronizado.",
+    "Left party and returned to public space.": currentLanguage === "ru"
+      ? "Вы покинули группу и вернулись в общий мир."
+      : "Saliste del grupo y volviste al espacio público.",
+    "Saved session not available.": currentLanguage === "ru"
+      ? "Сохранённая сессия недоступна."
+      : "La sesión guardada no está disponible.",
+    "Syncing profile...": currentLanguage === "ru"
+      ? "Синхронизация профиля..."
+      : "Sincronizando perfil...",
+    "Contract completed. New assignment unlocked.": currentLanguage === "ru"
+      ? "Контракт выполнен. Новое задание разблокировано."
+      : "Contrato completado. Nueva misión desbloqueada.",
+    "Default audio levels restored.": currentLanguage === "ru"
+      ? "Стандартные уровни звука восстановлены."
+      : "Se restauraron los niveles de audio predeterminados.",
+    "Default key layout restored.": currentLanguage === "ru"
+      ? "Стандартная раскладка восстановлена."
+      : "Se restauró la asignación predeterminada.",
+    "Binding capture cancelled.": t("ui.bindingCancelled")
+  };
+  if (exactMap[source]) {
+    return exactMap[source];
+  }
+  let match = source.match(/^Ready to resume (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Готово к возврату ${match[1]}.`
+      : `Listo para reanudar ${match[1]}.`;
+  }
+  match = source.match(/^Promoted to (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Повышение: ${match[1]}.`
+      : `Ascenso a ${match[1]}.`;
+  }
+  match = source.match(/^Username (.+) is already taken\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Логин ${match[1]} уже занят.`
+      : `El usuario ${match[1]} ya está ocupado.`;
+  }
+  match = source.match(/^Account (.+) ready\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Аккаунт ${match[1]} готов.`
+      : `La cuenta ${match[1]} está lista.`;
+  }
+  match = source.match(/^Signed in as (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Вход выполнен как ${match[1]}.`
+      : `Sesión iniciada como ${match[1]}.`;
+  }
+  match = source.match(/^Resumed session for (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Сессия для ${match[1]} восстановлена.`
+      : `Sesión reanudada para ${match[1]}.`;
+  }
+  match = source.match(/^Teleported to (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Выполнен телепорт к ${match[1]}.`
+      : `Teletransportado a ${match[1]}.`;
+  }
+  match = source.match(/^Party code ready: ([A-Z0-9]{6})$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Код группы готов: ${match[1]}`
+      : `Código de grupo listo: ${match[1]}`;
+  }
+  match = source.match(/^Party code ([A-Z0-9]{6}) is invalid\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Код группы ${match[1]} недействителен.`
+      : `El código de grupo ${match[1]} no es válido.`;
+  }
+  match = source.match(/^You are already the leader of ([A-Z0-9]{6})\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Вы уже лидер группы ${match[1]}.`
+      : `Ya eres el líder de ${match[1]}.`;
+  }
+  match = source.match(/^Party code must be ([0-9]+) characters\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Код группы должен содержать ${match[1]} символов.`
+      : `El código de grupo debe tener ${match[1]} caracteres.`;
+  }
+  match = source.match(/^Private room ready: ([A-Z0-9]{6})$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Приватная комната готова: ${match[1]}`
+      : `Sala privada lista: ${match[1]}`;
+  }
+  match = source.match(/^Room code ([A-Z0-9]{6}) is invalid\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Код комнаты ${match[1]} недействителен.`
+      : `El código de sala ${match[1]} no es válido.`;
+  }
+  match = source.match(/^Joined private room ([A-Z0-9]{6})\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Вы вошли в приватную комнату ${match[1]}.`
+      : `Entraste a la sala privada ${match[1]}.`;
+  }
+  match = source.match(/^Entered (private room|public world) (.+)\.$/);
+  if (match) {
+    if (currentLanguage === "ru") {
+      return match[1] === "private room"
+        ? `Вы вошли в приватную комнату ${match[2]}.`
+        : `Вы вошли в общий мир ${match[2]}.`;
+    }
+    return match[1] === "private room"
+      ? `Entraste a la sala privada ${match[2]}.`
+      : `Entraste al mundo público ${match[2]}.`;
+  }
+  match = source.match(/^Joined ([A-Z0-9]{6})\. Spawned near (.+) in (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Вы присоединились к ${match[1]}. Спавн рядом с ${match[2]} в ${match[3]}.`
+      : `Te uniste a ${match[1]}. Reapareciste junto a ${match[2]} en ${match[3]}.`;
+  }
+  match = source.match(/^Mouse sensitivity ([0-9.]+x)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Чувствительность мыши ${match[1]}.`
+      : `Sensibilidad del ratón ${match[1]}.`;
+  }
+  match = source.match(/^(Music|Interface|Events) ([0-9]+%)\.$/);
+  if (match) {
+    const label =
+      match[1] === "Music"
+        ? currentLanguage === "ru"
+          ? "Музыка"
+          : "Música"
+        : match[1] === "Interface"
+          ? currentLanguage === "ru"
+            ? "Интерфейс"
+            : "Interfaz"
+          : currentLanguage === "ru"
+            ? "События"
+            : "Eventos";
+    return `${label} ${match[2]}.`;
+  }
+  match = source.match(/^Press key\.\.\. (.+) · Esc$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Нажмите клавишу... ${match[1]} · Esc`
+      : `Pulsa una tecla... ${match[1]} · Esc`;
+  }
+  match = source.match(/^Bound (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Назначено ${match[1]}.`
+      : `Asignado ${match[1]}.`;
+  }
+  match = source.match(/^Joining ([A-Z0-9]{6})\.\.\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Подключение к ${match[1]}...`
+      : `Uniéndose a ${match[1]}...`;
+  }
+  match = source.match(/^Joining room ([A-Z0-9]{6})\.\.\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Подключение к комнате ${match[1]}...`
+      : `Uniéndose a la sala ${match[1]}...`;
+  }
+  match = source.match(/^Copied room code ([A-Z0-9]{6})\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Код комнаты ${match[1]} скопирован.`
+      : `Código de sala ${match[1]} copiado.`;
+  }
+  match = source.match(/^Could not copy ([A-Z0-9]{6})\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Не удалось скопировать ${match[1]}.`
+      : `No se pudo copiar ${match[1]}.`;
+  }
+  match = source.match(/^Copied party code ([A-Z0-9]{6})\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Код группы ${match[1]} скопирован.`
+      : `Código de grupo ${match[1]} copiado.`;
+  }
+  match = source.match(/^Could not copy party code ([A-Z0-9]{6})\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Не удалось скопировать код группы ${match[1]}.`
+      : `No se pudo copiar el código de grupo ${match[1]}.`;
+  }
+  return source;
+}
+
 const appRoot = document.createElement("div");
 appRoot.style.position = "fixed";
 appRoot.style.inset = "0";
@@ -273,13 +1067,149 @@ preflightTitle.style.fontWeight = "700";
 preflightTitle.style.color = "#eef7ff";
 
 const preflightSubtitle = document.createElement("div");
-preflightSubtitle.textContent =
-  "Choose your pilot name and ship before entering the sector.";
+preflightSubtitle.textContent = t("preflight.subtitle");
 preflightSubtitle.style.marginTop = "6px";
 preflightSubtitle.style.fontFamily = "monospace";
 preflightSubtitle.style.fontSize = "11px";
 preflightSubtitle.style.lineHeight = "1.45";
 preflightSubtitle.style.color = "#9bc3e2";
+
+const accountDivider = document.createElement("div");
+accountDivider.style.margin = "10px 0 8px";
+accountDivider.style.height = "1px";
+accountDivider.style.background = "rgba(130, 182, 225, 0.2)";
+
+const accountHeader = document.createElement("div");
+accountHeader.textContent = "Account";
+accountHeader.style.fontSize = "11px";
+accountHeader.style.letterSpacing = "0.08em";
+accountHeader.style.textTransform = "uppercase";
+accountHeader.style.color = "#9bc3e2";
+
+const accountModeRow = document.createElement("div");
+accountModeRow.style.display = "flex";
+accountModeRow.style.gap = "6px";
+accountModeRow.style.marginTop = "8px";
+accountModeRow.style.flexWrap = "wrap";
+
+const resumeModeButton = document.createElement("button");
+resumeModeButton.type = "button";
+resumeModeButton.textContent = "Resume";
+stylePartyButton(resumeModeButton);
+resumeModeButton.style.fontSize = "10px";
+
+const loginModeButton = document.createElement("button");
+loginModeButton.type = "button";
+loginModeButton.textContent = "Sign in";
+stylePartyButton(loginModeButton);
+loginModeButton.style.fontSize = "10px";
+
+const resetModeButton = document.createElement("button");
+resetModeButton.type = "button";
+resetModeButton.textContent = "Reset";
+stylePartyButton(resetModeButton);
+resetModeButton.style.fontSize = "10px";
+
+const registerModeButton = document.createElement("button");
+registerModeButton.type = "button";
+registerModeButton.textContent = "Create";
+stylePartyButton(registerModeButton);
+registerModeButton.style.fontSize = "10px";
+
+const signOutButton = document.createElement("button");
+signOutButton.type = "button";
+signOutButton.textContent = "Forget";
+stylePartyButton(signOutButton);
+signOutButton.style.fontSize = "10px";
+
+accountModeRow.append(
+  resumeModeButton,
+  loginModeButton,
+  resetModeButton,
+  registerModeButton,
+  signOutButton
+);
+
+const accountControls = document.createElement("div");
+accountControls.style.display = "grid";
+accountControls.style.gridTemplateColumns = "1fr";
+accountControls.style.gap = "6px";
+accountControls.style.marginTop = "8px";
+
+function stylePanelInput(input) {
+  input.style.minWidth = "0";
+  input.style.padding = "5px 8px";
+  input.style.borderRadius = "6px";
+  input.style.border = "1px solid rgba(130, 182, 225, 0.35)";
+  input.style.background = "rgba(9, 18, 28, 0.88)";
+  input.style.color = "#f3f6ff";
+  input.style.fontFamily = "monospace";
+  input.style.fontSize = "11px";
+}
+
+const accountUsernameInput = document.createElement("input");
+accountUsernameInput.type = "text";
+accountUsernameInput.placeholder = "Login";
+accountUsernameInput.maxLength = 24;
+accountUsernameInput.autocomplete = "username";
+accountUsernameInput.spellcheck = false;
+stylePanelInput(accountUsernameInput);
+
+const accountPasswordRow = document.createElement("div");
+accountPasswordRow.style.display = "grid";
+accountPasswordRow.style.gridTemplateColumns = "1fr auto auto";
+accountPasswordRow.style.gap = "6px";
+
+const accountPasswordInput = document.createElement("input");
+accountPasswordInput.type = "password";
+accountPasswordInput.placeholder = "Password";
+accountPasswordInput.maxLength = 128;
+accountPasswordInput.autocomplete = "current-password";
+accountPasswordInput.spellcheck = false;
+stylePanelInput(accountPasswordInput);
+
+const generatePasswordButton = document.createElement("button");
+generatePasswordButton.type = "button";
+generatePasswordButton.textContent = "Generate";
+stylePartyButton(generatePasswordButton);
+generatePasswordButton.style.fontSize = "10px";
+generatePasswordButton.style.padding = "5px 9px";
+
+const togglePasswordVisibilityButton = document.createElement("button");
+togglePasswordVisibilityButton.type = "button";
+togglePasswordVisibilityButton.textContent = "Show";
+stylePartyButton(togglePasswordVisibilityButton);
+togglePasswordVisibilityButton.style.fontSize = "10px";
+togglePasswordVisibilityButton.style.padding = "5px 9px";
+
+accountPasswordRow.append(
+  accountPasswordInput,
+  generatePasswordButton,
+  togglePasswordVisibilityButton
+);
+
+const accountConfirmInput = document.createElement("input");
+accountConfirmInput.type = "password";
+accountConfirmInput.placeholder = "Repeat password";
+accountConfirmInput.maxLength = 128;
+accountConfirmInput.autocomplete = "new-password";
+accountConfirmInput.spellcheck = false;
+stylePanelInput(accountConfirmInput);
+
+accountControls.append(
+  accountUsernameInput,
+  accountPasswordRow,
+  accountConfirmInput
+);
+
+const accountHint = document.createElement("div");
+accountHint.style.marginTop = "6px";
+accountHint.style.color = "#9bc3e2";
+accountHint.style.minHeight = "28px";
+accountHint.style.fontSize = "10px";
+accountHint.style.lineHeight = "1.45";
+accountHint.textContent =
+  "Password: 12+ chars with upper, lower, digit and symbol.";
 
 const profileHeader = document.createElement("div");
 profileHeader.textContent = "Pilot";
@@ -293,17 +1223,6 @@ profileControls.style.display = "grid";
 profileControls.style.gridTemplateColumns = "1.2fr 0.9fr";
 profileControls.style.gap = "6px";
 profileControls.style.marginTop = "8px";
-
-function stylePanelInput(input) {
-  input.style.minWidth = "0";
-  input.style.padding = "5px 8px";
-  input.style.borderRadius = "6px";
-  input.style.border = "1px solid rgba(130, 182, 225, 0.35)";
-  input.style.background = "rgba(9, 18, 28, 0.88)";
-  input.style.color = "#f3f6ff";
-  input.style.fontFamily = "monospace";
-  input.style.fontSize = "11px";
-}
 
 const profileNameInput = document.createElement("input");
 profileNameInput.type = "text";
@@ -329,7 +1248,7 @@ const profileHint = document.createElement("div");
 profileHint.style.marginTop = "6px";
 profileHint.style.color = "#9bc3e2";
 profileHint.style.minHeight = "15px";
-profileHint.textContent = "Pilot name and ship lock for this sortie.";
+profileHint.textContent = t("preflight.profileHint");
 
 const panelDivider = document.createElement("div");
 panelDivider.style.margin = "10px 0 8px";
@@ -404,7 +1323,12 @@ joinPartyButton.type = "button";
 joinPartyButton.textContent = "Join";
 stylePartyButton(joinPartyButton);
 
-partyControls.append(createPartyButton, joinPartyInput, joinPartyButton);
+const copyPartyButton = document.createElement("button");
+copyPartyButton.type = "button";
+copyPartyButton.textContent = "Copy";
+stylePartyButton(copyPartyButton);
+
+partyControls.append(createPartyButton, joinPartyInput, joinPartyButton, copyPartyButton);
 
 const partyStatus = document.createElement("div");
 partyStatus.style.marginTop = "6px";
@@ -491,11 +1415,13 @@ launchStatus.style.minHeight = "16px";
 launchStatus.style.fontFamily = "monospace";
 launchStatus.style.fontSize = "11px";
 launchStatus.style.color = "#9bc3e2";
-launchStatus.textContent = "Ready to enter the sector.";
+const launchUiState = {
+  text: "Ready to enter the sector.",
+  tone: "neutral"
+};
+launchStatus.textContent = localizeRuntimeText(launchUiState.text);
 
 const preflightControlsHint = document.createElement("div");
-preflightControlsHint.textContent =
-  "W/S thrust  A/D yaw  Arrows pitch  Q/E roll  Hold Shift afterburner  Space brake  F fire";
 preflightControlsHint.style.marginTop = "12px";
 preflightControlsHint.style.fontFamily = "monospace";
 preflightControlsHint.style.fontSize = "10px";
@@ -510,7 +1436,7 @@ preflightActionRow.style.gap = "12px";
 preflightActionRow.style.marginTop = "14px";
 
 const preflightActionHint = document.createElement("div");
-preflightActionHint.textContent = "Change ship or name on the next sortie.";
+preflightActionHint.textContent = t("preflight.actionHint");
 preflightActionHint.style.fontFamily = "monospace";
 preflightActionHint.style.fontSize = "10px";
 preflightActionHint.style.color = "#7ea3c3";
@@ -519,6 +1445,11 @@ preflightActionRow.append(preflightActionHint, launchButton);
 preflightCard.append(
   preflightTitle,
   preflightSubtitle,
+  accountDivider,
+  accountHeader,
+  accountModeRow,
+  accountControls,
+  accountHint,
   panelDivider,
   profileHeader,
   profileControls,
@@ -591,10 +1522,74 @@ careerPanel.style.zIndex = "12";
 careerPanel.style.backdropFilter = "blur(8px)";
 document.body.appendChild(careerPanel);
 
+const settingsToggleButton = document.createElement("button");
+settingsToggleButton.type = "button";
+settingsToggleButton.textContent = "Settings";
+stylePartyButton(settingsToggleButton);
+settingsToggleButton.style.position = "fixed";
+settingsToggleButton.style.right = "12px";
+settingsToggleButton.style.bottom = "48px";
+settingsToggleButton.style.zIndex = "21";
+settingsToggleButton.style.padding = "5px 10px";
+settingsToggleButton.style.fontSize = "10px";
+settingsToggleButton.style.background = "rgba(9, 18, 28, 0.72)";
+document.body.appendChild(settingsToggleButton);
+
+const settingsPanel = document.createElement("div");
+settingsPanel.id = "settings-panel";
+settingsPanel.style.position = "fixed";
+settingsPanel.style.right = "12px";
+settingsPanel.style.bottom = "84px";
+settingsPanel.style.display = "none";
+settingsPanel.style.width = "min(320px, calc(100vw - 24px))";
+settingsPanel.style.maxHeight = "min(68vh, 560px)";
+settingsPanel.style.overflowY = "auto";
+settingsPanel.style.padding = "8px 10px";
+settingsPanel.style.fontFamily = "monospace";
+settingsPanel.style.fontSize = "10px";
+settingsPanel.style.lineHeight = "1.35";
+settingsPanel.style.color = "#eef7ff";
+settingsPanel.style.background = "rgba(9, 18, 28, 0.64)";
+settingsPanel.style.border = "1px solid rgba(130, 182, 225, 0.28)";
+settingsPanel.style.borderRadius = "12px";
+settingsPanel.style.zIndex = "21";
+settingsPanel.style.backdropFilter = "blur(8px)";
+document.body.appendChild(settingsPanel);
+
+const languageToggleButton = document.createElement("button");
+languageToggleButton.type = "button";
+stylePartyButton(languageToggleButton);
+languageToggleButton.style.position = "fixed";
+languageToggleButton.style.left = "12px";
+languageToggleButton.style.top = "50%";
+languageToggleButton.style.transform = "translateY(-50%)";
+languageToggleButton.style.zIndex = "21";
+languageToggleButton.style.padding = "6px 10px";
+languageToggleButton.style.fontSize = "10px";
+languageToggleButton.style.background = "rgba(9, 18, 28, 0.72)";
+document.body.appendChild(languageToggleButton);
+
+const languagePanel = document.createElement("div");
+languagePanel.id = "language-panel";
+languagePanel.style.position = "fixed";
+languagePanel.style.left = "62px";
+languagePanel.style.top = "50%";
+languagePanel.style.transform = "translateY(-50%)";
+languagePanel.style.display = "none";
+languagePanel.style.padding = "8px";
+languagePanel.style.fontFamily = "monospace";
+languagePanel.style.fontSize = "10px";
+languagePanel.style.lineHeight = "1.35";
+languagePanel.style.color = "#eef7ff";
+languagePanel.style.background = "rgba(9, 18, 28, 0.64)";
+languagePanel.style.border = "1px solid rgba(130, 182, 225, 0.28)";
+languagePanel.style.borderRadius = "12px";
+languagePanel.style.zIndex = "21";
+languagePanel.style.backdropFilter = "blur(8px)";
+document.body.appendChild(languagePanel);
+
 const controlsHint = document.createElement("div");
 controlsHint.id = "controls-hint";
-controlsHint.textContent =
-  "W/S thrust · A/D yaw · Arrows pitch · Q/E roll · Hold Shift afterburner · Space brake · F fire";
 controlsHint.style.position = "fixed";
 controlsHint.style.left = "50%";
 controlsHint.style.bottom = "12px";
@@ -609,6 +1604,79 @@ controlsHint.style.borderRadius = "999px";
 controlsHint.style.zIndex = "10";
 controlsHint.style.pointerEvents = "none";
 document.body.appendChild(controlsHint);
+
+const controlModeButton = document.createElement("button");
+controlModeButton.type = "button";
+stylePartyButton(controlModeButton);
+controlModeButton.style.position = "fixed";
+controlModeButton.style.right = "12px";
+controlModeButton.style.bottom = "12px";
+controlModeButton.style.zIndex = "12";
+controlModeButton.style.fontSize = "10px";
+controlModeButton.style.padding = "6px 10px";
+document.body.appendChild(controlModeButton);
+
+const mouseAimMarker = document.createElement("div");
+mouseAimMarker.style.position = "fixed";
+mouseAimMarker.style.left = "50%";
+mouseAimMarker.style.top = "50%";
+mouseAimMarker.style.width = "24px";
+mouseAimMarker.style.height = "24px";
+mouseAimMarker.style.borderRadius = "999px";
+mouseAimMarker.style.border = "1px solid rgba(148, 214, 255, 0.72)";
+mouseAimMarker.style.boxShadow =
+  "0 0 18px rgba(118, 201, 255, 0.18), inset 0 0 12px rgba(118, 201, 255, 0.08)";
+mouseAimMarker.style.background = "rgba(9, 18, 28, 0.16)";
+mouseAimMarker.style.pointerEvents = "none";
+mouseAimMarker.style.zIndex = "11";
+mouseAimMarker.style.display = "none";
+mouseAimMarker.style.transform = "translate(-50%, -50%)";
+document.body.appendChild(mouseAimMarker);
+
+const mouseAimDot = document.createElement("div");
+mouseAimDot.style.position = "absolute";
+mouseAimDot.style.left = "50%";
+mouseAimDot.style.top = "50%";
+mouseAimDot.style.width = "4px";
+mouseAimDot.style.height = "4px";
+mouseAimDot.style.borderRadius = "999px";
+mouseAimDot.style.background = "#9fe2ff";
+mouseAimDot.style.transform = "translate(-50%, -50%)";
+mouseAimMarker.appendChild(mouseAimDot);
+
+const fireDirectionMarker = document.createElement("div");
+fireDirectionMarker.style.position = "fixed";
+fireDirectionMarker.style.left = "50%";
+fireDirectionMarker.style.top = "50%";
+fireDirectionMarker.style.width = "18px";
+fireDirectionMarker.style.height = "18px";
+fireDirectionMarker.style.pointerEvents = "none";
+fireDirectionMarker.style.zIndex = "11";
+fireDirectionMarker.style.display = "none";
+fireDirectionMarker.style.transform = "translate(-50%, -50%)";
+document.body.appendChild(fireDirectionMarker);
+
+const fireMarkerH = document.createElement("div");
+fireMarkerH.style.position = "absolute";
+fireMarkerH.style.left = "50%";
+fireMarkerH.style.top = "50%";
+fireMarkerH.style.width = "14px";
+fireMarkerH.style.height = "1px";
+fireMarkerH.style.background = "rgba(255, 208, 122, 0.92)";
+fireMarkerH.style.boxShadow = "0 0 10px rgba(255, 196, 110, 0.24)";
+fireMarkerH.style.transform = "translate(-50%, -50%)";
+fireDirectionMarker.appendChild(fireMarkerH);
+
+const fireMarkerV = document.createElement("div");
+fireMarkerV.style.position = "absolute";
+fireMarkerV.style.left = "50%";
+fireMarkerV.style.top = "50%";
+fireMarkerV.style.width = "1px";
+fireMarkerV.style.height = "14px";
+fireMarkerV.style.background = "rgba(255, 208, 122, 0.92)";
+fireMarkerV.style.boxShadow = "0 0 10px rgba(255, 196, 110, 0.24)";
+fireMarkerV.style.transform = "translate(-50%, -50%)";
+fireDirectionMarker.appendChild(fireMarkerV);
 
 const homeMarker = document.createElement("div");
 homeMarker.id = "home-marker";
@@ -633,7 +1701,7 @@ homeArrow.style.textAlign = "center";
 homeArrow.style.transformOrigin = "50% 50%";
 
 const homeLabel = document.createElement("div");
-homeLabel.textContent = "HOME";
+homeLabel.textContent = t("ui.home").toUpperCase();
 homeLabel.style.marginTop = "2px";
 homeLabel.style.textAlign = "center";
 homeMarker.append(homeArrow, homeLabel);
@@ -757,6 +1825,136 @@ function normalizeProfileId(profileId) {
   return candidate;
 }
 
+function sanitizeAccountUsernameDraft(username) {
+  return String(username || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, "")
+    .slice(0, ACCOUNT_USERNAME_MAX_LENGTH);
+}
+
+function normalizeSessionToken(sessionToken) {
+  const token = String(sessionToken || "").trim();
+  if (token.length < 24 || token.length > 256) {
+    return null;
+  }
+  return token;
+}
+
+function readStoredAuth() {
+  try {
+    const rawValue = window.localStorage.getItem(AUTH_STORAGE_KEY);
+    if (!rawValue) {
+      return {
+        username: "",
+        sessionToken: null
+      };
+    }
+    const parsed = JSON.parse(rawValue);
+    return {
+      username: sanitizeAccountUsernameDraft(parsed?.username),
+      sessionToken: normalizeSessionToken(parsed?.sessionToken)
+    };
+  } catch {
+    return {
+      username: "",
+      sessionToken: null
+    };
+  }
+}
+
+function persistAuth(auth) {
+  try {
+    window.localStorage.setItem(
+      AUTH_STORAGE_KEY,
+      JSON.stringify({
+        username: sanitizeAccountUsernameDraft(auth?.username),
+        sessionToken: normalizeSessionToken(auth?.sessionToken)
+      })
+    );
+  } catch {
+    // Ignore storage failures and keep runtime state only.
+  }
+}
+
+function clearStoredAuth() {
+  try {
+    window.localStorage.removeItem(AUTH_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures and keep runtime state only.
+  }
+}
+
+function validatePasswordRules(password) {
+  const value = String(password || "");
+  if (value.length < PASSWORD_MIN_LENGTH) {
+    return `Password must be at least ${PASSWORD_MIN_LENGTH} characters.`;
+  }
+  if (value.length > PASSWORD_MAX_LENGTH) {
+    return `Password must be at most ${PASSWORD_MAX_LENGTH} characters.`;
+  }
+  if (/\s/.test(value)) {
+    return "Password cannot contain spaces.";
+  }
+  if (!/[a-z]/.test(value)) {
+    return "Password needs a lowercase letter.";
+  }
+  if (!/[A-Z]/.test(value)) {
+    return "Password needs an uppercase letter.";
+  }
+  if (!/\d/.test(value)) {
+    return "Password needs a digit.";
+  }
+  if (!/[^A-Za-z0-9]/.test(value)) {
+    return "Password needs a symbol.";
+  }
+  return null;
+}
+
+function randomIndex(limit) {
+  const safeLimit = Math.max(1, Math.floor(Number(limit) || 1));
+  if (
+    typeof window !== "undefined" &&
+    window.crypto &&
+    typeof window.crypto.getRandomValues === "function"
+  ) {
+    const values = new Uint32Array(1);
+    window.crypto.getRandomValues(values);
+    return values[0] % safeLimit;
+  }
+  return Math.floor(Math.random() * safeLimit);
+}
+
+function shuffleArrayInPlace(values) {
+  for (let i = values.length - 1; i > 0; i -= 1) {
+    const j = randomIndex(i + 1);
+    const temp = values[i];
+    values[i] = values[j];
+    values[j] = temp;
+  }
+  return values;
+}
+
+function generateStrongPassword() {
+  const lowercase = "abcdefghijkmnopqrstuvwxyz";
+  const uppercase = "ABCDEFGHJKLMNPQRSTUVWXYZ";
+  const digits = "23456789";
+  const symbols = "!@#$%*-_?";
+  const all = `${lowercase}${uppercase}${digits}${symbols}`;
+  const chars = [
+    lowercase[randomIndex(lowercase.length)],
+    uppercase[randomIndex(uppercase.length)],
+    digits[randomIndex(digits.length)],
+    symbols[randomIndex(symbols.length)]
+  ];
+
+  while (chars.length < GENERATED_PASSWORD_LENGTH) {
+    chars.push(all[randomIndex(all.length)]);
+  }
+
+  return shuffleArrayInPlace(chars).join("");
+}
+
 function readStoredProfile() {
   try {
     const rawValue = window.localStorage.getItem(PROFILE_STORAGE_KEY);
@@ -849,6 +2047,768 @@ function persistUiState(uiState) {
   }
 }
 
+function clampUnitValue(value, fallback = 1) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return fallback;
+  }
+  return THREE.MathUtils.clamp(numeric, 0, 1);
+}
+
+function clampMouseSensitivity(value) {
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) {
+    return DEFAULT_MOUSE_SENSITIVITY;
+  }
+  return THREE.MathUtils.clamp(
+    numeric,
+    MOUSE_SENSITIVITY_MIN,
+    MOUSE_SENSITIVITY_MAX
+  );
+}
+
+function sanitizeControlBindings(rawBindings) {
+  const sanitized = {};
+  const usedCodes = new Set();
+  const actionIds = Object.keys(DEFAULT_KEY_BINDINGS);
+  for (let i = 0; i < actionIds.length; i += 1) {
+    const actionId = actionIds[i];
+    const code = rawBindings?.[actionId];
+    if (typeof code === "string" && code.length >= 2 && !usedCodes.has(code)) {
+      sanitized[actionId] = code;
+      usedCodes.add(code);
+    }
+  }
+  for (let i = 0; i < actionIds.length; i += 1) {
+    const actionId = actionIds[i];
+    if (sanitized[actionId]) {
+      continue;
+    }
+    const fallbackCode = DEFAULT_KEY_BINDINGS[actionId];
+    if (!usedCodes.has(fallbackCode)) {
+      sanitized[actionId] = fallbackCode;
+      usedCodes.add(fallbackCode);
+      continue;
+    }
+    const spareCode = actionIds
+      .map((candidateActionId) => DEFAULT_KEY_BINDINGS[candidateActionId])
+      .find((candidateCode) => !usedCodes.has(candidateCode));
+    sanitized[actionId] = spareCode || fallbackCode;
+    usedCodes.add(sanitized[actionId]);
+  }
+  return sanitized;
+}
+
+function readStoredControlState() {
+  try {
+    const rawValue = window.localStorage.getItem(CONTROL_STORAGE_KEY);
+    const parsed = rawValue ? JSON.parse(rawValue) : null;
+    return {
+      flightMode:
+        parsed?.flightMode === FLIGHT_CONTROL_MODE_MOUSE
+          ? FLIGHT_CONTROL_MODE_MOUSE
+          : FLIGHT_CONTROL_MODE_KEYS,
+      mouseSensitivity: clampMouseSensitivity(parsed?.mouseSensitivity),
+      audio: {
+        music: clampUnitValue(parsed?.audio?.music, DEFAULT_AUDIO_LEVELS.music),
+        ui: clampUnitValue(parsed?.audio?.ui, DEFAULT_AUDIO_LEVELS.ui),
+        events: clampUnitValue(parsed?.audio?.events, DEFAULT_AUDIO_LEVELS.events)
+      },
+      settingsPanelExpanded: Boolean(parsed?.settingsPanelExpanded),
+      sections: {
+        controls: parsed?.sections?.controls !== false,
+        audio: parsed?.sections?.audio !== false,
+        bindings: parsed?.sections?.bindings !== false
+      },
+      bindings: sanitizeControlBindings(parsed?.bindings)
+    };
+  } catch {
+    return {
+      flightMode: FLIGHT_CONTROL_MODE_KEYS,
+      mouseSensitivity: DEFAULT_MOUSE_SENSITIVITY,
+      audio: { ...DEFAULT_AUDIO_LEVELS },
+      settingsPanelExpanded: false,
+      sections: {
+        controls: true,
+        audio: true,
+        bindings: false
+      },
+      bindings: { ...DEFAULT_KEY_BINDINGS }
+    };
+  }
+}
+
+function persistControlState(controlState, settingsState = null) {
+  const safeSettings = settingsState || {};
+  try {
+    window.localStorage.setItem(
+      CONTROL_STORAGE_KEY,
+      JSON.stringify({
+        flightMode:
+          controlState?.flightMode === FLIGHT_CONTROL_MODE_MOUSE
+            ? FLIGHT_CONTROL_MODE_MOUSE
+            : FLIGHT_CONTROL_MODE_KEYS,
+        mouseSensitivity: clampMouseSensitivity(
+          safeSettings.mouseSensitivity ?? DEFAULT_MOUSE_SENSITIVITY
+        ),
+        audio: {
+          music: clampUnitValue(
+            safeSettings?.audio?.music,
+            DEFAULT_AUDIO_LEVELS.music
+          ),
+          ui: clampUnitValue(safeSettings?.audio?.ui, DEFAULT_AUDIO_LEVELS.ui),
+          events: clampUnitValue(
+            safeSettings?.audio?.events,
+            DEFAULT_AUDIO_LEVELS.events
+          )
+        },
+        settingsPanelExpanded: Boolean(safeSettings.panelExpanded),
+        sections: {
+          controls: safeSettings?.sections?.controls !== false,
+          audio: safeSettings?.sections?.audio !== false,
+          bindings: safeSettings?.sections?.bindings !== false
+        },
+        bindings: sanitizeControlBindings(safeSettings.bindings)
+      })
+    );
+  } catch {
+    // Ignore storage failures and keep runtime state only.
+  }
+}
+
+function setLaunchStatus(text, tone = "neutral") {
+  launchUiState.text = String(text || "Ready to enter the sector.");
+  launchUiState.tone = tone;
+  launchStatus.textContent = localizeRuntimeText(launchUiState.text);
+  if (tone === "error") {
+    launchStatus.style.color = "#ffb6b6";
+    return;
+  }
+  if (tone === "success") {
+    launchStatus.style.color = "#bff7c1";
+    return;
+  }
+  launchStatus.style.color = "#9bc3e2";
+}
+
+function setLaunchBusy(busy) {
+  launchButton.disabled = Boolean(busy);
+  launchButton.style.opacity = busy ? "0.6" : "1";
+  launchButton.style.cursor = busy ? "progress" : "pointer";
+}
+
+function updatePreflightControlsHintText() {
+  preflightControlsHint.textContent =
+    [
+      formatHintSegment(
+        formatBindingCombo("thrustForward", "thrustBackward"),
+        t("ui.thrust")
+      ),
+      formatHintSegment(
+        formatBindingCombo("yawLeft", "yawRight"),
+        t("ui.yaw")
+      ),
+      formatHintSegment(
+        formatBindingCombo("pitchUp", "pitchDown"),
+        t("ui.pitch")
+      ),
+      formatHintSegment(
+        formatBindingCombo("rollLeft", "rollRight"),
+        t("ui.roll")
+      ),
+      formatHintSegment(getBindingLabel("afterburner"), t("ui.afterburner")),
+      formatHintSegment(getBindingLabel("brake"), t("ui.brake")),
+      formatHintSegment(getBindingLabel("fire"), t("ui.fire"))
+    ].join(" · ");
+}
+
+function updateControlsHintText() {
+  updatePreflightControlsHintText();
+  if (controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE) {
+    controlsHint.textContent =
+      [
+        formatHintSegment(
+          formatBindingCombo("thrustForward", "thrustBackward"),
+          t("ui.thrust")
+        ),
+        t("ui.mouseAimSteer"),
+        t("ui.mouseCapture"),
+        formatHintSegment(
+          formatBindingCombo("rollLeft", "rollRight"),
+          t("ui.roll")
+        ),
+        formatHintSegment(getBindingLabel("afterburner"), t("ui.afterburner")),
+        formatHintSegment(getBindingLabel("brake"), t("ui.brake")),
+        formatHintSegment(getBindingLabel("fire"), t("ui.fire")),
+        t("ui.mouseRelease"),
+        t("ui.mouseToggle", { key: getBindingLabel("toggleFlightMode") })
+      ].join(" · ");
+    return;
+  }
+  controlsHint.textContent =
+    [
+      formatHintSegment(
+        formatBindingCombo("thrustForward", "thrustBackward"),
+        t("ui.thrust")
+      ),
+      formatHintSegment(
+        formatBindingCombo("yawLeft", "yawRight"),
+        t("ui.yaw")
+      ),
+      formatHintSegment(
+        formatBindingCombo("pitchUp", "pitchDown"),
+        t("ui.pitch")
+      ),
+      formatHintSegment(
+        formatBindingCombo("rollLeft", "rollRight"),
+        t("ui.roll")
+      ),
+      formatHintSegment(getBindingLabel("afterburner"), t("ui.afterburner")),
+      formatHintSegment(getBindingLabel("brake"), t("ui.brake")),
+      formatHintSegment(getBindingLabel("fire"), t("ui.fire")),
+      t("ui.mouseToggle", { key: getBindingLabel("toggleFlightMode") })
+    ].join(" · ");
+}
+
+function updateMouseAimMarker() {
+  const inGameVisible = !flightState.preflightVisible;
+  const mouseMode = controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE;
+  mouseAimMarker.style.display = mouseMode && inGameVisible ? "block" : "none";
+  fireDirectionMarker.style.display = inGameVisible ? "block" : "none";
+  if (!inGameVisible) {
+    return;
+  }
+
+  camera.updateMatrixWorld();
+
+  mouseLookState.screenX = THREE.MathUtils.clamp(
+    mouseLookState.aimYaw,
+    -1,
+    1
+  );
+  mouseLookState.screenY = THREE.MathUtils.clamp(
+    mouseLookState.aimPitch,
+    -1,
+    1
+  );
+  const maxX = window.innerWidth * MOUSE_AIM_MARKER_SCREEN_RATIO_X;
+  const maxY = window.innerHeight * MOUSE_AIM_MARKER_SCREEN_RATIO_Y;
+  const translateX = mouseLookState.screenX * maxX;
+  const translateY = -mouseLookState.screenY * maxY;
+  mouseAimMarker.style.transform = `translate(calc(-50% + ${translateX}px), calc(-50% + ${translateY}px))`;
+  mouseAimMarker.style.opacity = mouseLookState.pointerLocked ? "1" : "0.72";
+  mouseAimMarker.style.borderColor = mouseLookState.pointerLocked
+    ? "rgba(148, 214, 255, 0.84)"
+    : "rgba(148, 214, 255, 0.5)";
+
+  const fireReferencePosition = authoritativeState.initialized
+    ? authoritativeState.pos
+    : predictedState.initialized
+      ? predictedState.pos
+      : ship.position;
+  const fireReferenceQuaternion = authoritativeState.initialized
+    ? authoritativeState.quat
+    : predictedState.initialized
+      ? predictedState.quat
+      : ship.quaternion;
+  mouseFlightFirePoint
+    .copy(localForward)
+    .applyQuaternion(fireReferenceQuaternion)
+    .multiplyScalar(48)
+    .add(fireReferencePosition)
+    .project(camera);
+  mouseFlightFireProjected.set(
+    THREE.MathUtils.clamp(mouseFlightFirePoint.x, -1.4, 1.4),
+    THREE.MathUtils.clamp(mouseFlightFirePoint.y, -1.4, 1.4),
+    mouseFlightFirePoint.z
+  );
+  const fireScreenX = mouseFlightFireProjected.x;
+  const fireScreenY = mouseFlightFireProjected.y;
+  mouseLookState.fireScreenX = fireScreenX;
+  mouseLookState.fireScreenY = fireScreenY;
+  const fireTranslateX = fireScreenX * maxX;
+  const fireTranslateY = -fireScreenY * maxY;
+  fireDirectionMarker.style.transform =
+    `translate(calc(-50% + ${fireTranslateX}px), calc(-50% + ${fireTranslateY}px))`;
+  fireDirectionMarker.style.opacity = mouseMode
+    ? mouseLookState.pointerLocked
+      ? "0.9"
+      : "0.66"
+    : "0.34";
+}
+
+function updateControlModeUi() {
+  const mouseMode = controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE;
+  controlModeButton.textContent = mouseMode ? t("ui.flightMouse") : t("ui.flightKeys");
+  setModeButtonActive(controlModeButton, mouseMode);
+  renderer.domElement.style.cursor =
+    mouseMode && !flightState.preflightVisible && !mouseLookState.pointerLocked
+      ? "crosshair"
+      : "default";
+  updateControlsHintText();
+  updateMouseAimMarker();
+}
+
+function clearMouseFlightState() {
+  mouseLookState.aimYaw = 0;
+  mouseLookState.aimPitch = 0;
+  mouseLookState.screenX = 0;
+  mouseLookState.screenY = 0;
+  mouseLookState.fireScreenX = 0;
+  mouseLookState.fireScreenY = 0;
+  mouseLookState.normalizedX = 0;
+  mouseLookState.normalizedY = 0;
+  mouseLookState.holdMs = 0;
+  mouseLookState.active = false;
+}
+
+function requestMouseFlightPointerLock() {
+  if (
+    controlState.flightMode !== FLIGHT_CONTROL_MODE_MOUSE ||
+    flightState.preflightVisible ||
+    typeof renderer.domElement.requestPointerLock !== "function" ||
+    mouseLookState.pointerLocked
+  ) {
+    return;
+  }
+  renderer.domElement.requestPointerLock();
+}
+
+function setFlightControlMode(mode) {
+  const safeMode =
+    mode === FLIGHT_CONTROL_MODE_MOUSE
+      ? FLIGHT_CONTROL_MODE_MOUSE
+      : FLIGHT_CONTROL_MODE_KEYS;
+  if (controlState.flightMode === safeMode) {
+    updateControlModeUi();
+    return;
+  }
+  controlState.flightMode = safeMode;
+  clearMouseFlightState();
+  if (
+    safeMode === FLIGHT_CONTROL_MODE_KEYS &&
+    document.pointerLockElement === renderer.domElement &&
+    typeof document.exitPointerLock === "function"
+  ) {
+    document.exitPointerLock();
+  }
+  persistControlState(controlState, settingsState);
+  recomputeInputState();
+  inputStreamAccumulatorMs = INPUT_STREAM_INTERVAL_MS;
+  updateControlModeUi();
+}
+
+function updateMouseFlightSteering(dt = 0, hard = false) {
+  let targetYaw = 0;
+  let targetPitch = 0;
+
+  if (
+    controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE &&
+    !flightState.preflightVisible &&
+    mouseLookState.active
+  ) {
+    const yawError = THREE.MathUtils.clamp(
+      mouseLookState.screenX - mouseLookState.fireScreenX,
+      -1.5,
+      1.5
+    );
+    const pitchError = THREE.MathUtils.clamp(
+      mouseLookState.screenY - mouseLookState.fireScreenY,
+      -1.5,
+      1.5
+    );
+    const applyDeadzone = (value, gain) => {
+      const magnitude = Math.abs(value);
+      if (magnitude <= MOUSE_FLIGHT_DEADZONE) {
+        return 0;
+      }
+      const normalized = THREE.MathUtils.clamp(
+        (magnitude - MOUSE_FLIGHT_DEADZONE) / Math.max(0.001, 1 - MOUSE_FLIGHT_DEADZONE),
+        0,
+        1
+      );
+      return THREE.MathUtils.clamp(Math.sign(value) * normalized * gain, -1, 1);
+    };
+
+    targetYaw = -applyDeadzone(yawError, MOUSE_FLIGHT_TURN_GAIN_X);
+    targetPitch = applyDeadzone(pitchError, MOUSE_FLIGHT_TURN_GAIN_Y);
+  }
+
+  if (hard || dt <= 0) {
+    mouseLookState.normalizedX = targetYaw;
+    mouseLookState.normalizedY = targetPitch;
+  } else {
+    mouseLookState.normalizedX = dampScalar(
+      mouseLookState.normalizedX,
+      targetYaw,
+      MOUSE_FLIGHT_RESPONSE,
+      dt
+    );
+    mouseLookState.normalizedY = dampScalar(
+      mouseLookState.normalizedY,
+      targetPitch,
+      MOUSE_FLIGHT_RESPONSE,
+      dt
+    );
+  }
+
+  if (Math.abs(mouseLookState.normalizedX) < 0.0005 && targetYaw === 0) {
+    mouseLookState.normalizedX = 0;
+  }
+  if (Math.abs(mouseLookState.normalizedY) < 0.0005 && targetPitch === 0) {
+    mouseLookState.normalizedY = 0;
+  }
+
+  if (dt > 0 && controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE && !flightState.preflightVisible) {
+    mouseLookState.holdMs = Math.max(0, mouseLookState.holdMs - dt * 1000);
+    if (mouseLookState.holdMs <= 0) {
+      mouseLookState.aimYaw = dampScalar(
+        mouseLookState.aimYaw,
+        mouseLookState.fireScreenX,
+        MOUSE_FLIGHT_AIM_CHASE_SPEED,
+        dt
+      );
+      mouseLookState.aimPitch = dampScalar(
+        mouseLookState.aimPitch,
+        mouseLookState.fireScreenY,
+        MOUSE_FLIGHT_AIM_CHASE_SPEED,
+        dt
+      );
+
+      if (
+        Math.abs(mouseLookState.aimYaw - mouseLookState.fireScreenX) <
+        MOUSE_FLIGHT_AIM_SETTLE_EPSILON
+      ) {
+        mouseLookState.aimYaw = mouseLookState.fireScreenX;
+      }
+      if (
+        Math.abs(mouseLookState.aimPitch - mouseLookState.fireScreenY) <
+        MOUSE_FLIGHT_AIM_SETTLE_EPSILON
+      ) {
+        mouseLookState.aimPitch = mouseLookState.fireScreenY;
+      }
+    }
+
+    if (
+      Math.abs(mouseLookState.aimYaw - mouseLookState.fireScreenX) < MOUSE_FLIGHT_AIM_SETTLE_EPSILON &&
+      Math.abs(mouseLookState.aimPitch - mouseLookState.fireScreenY) < MOUSE_FLIGHT_AIM_SETTLE_EPSILON &&
+      mouseLookState.normalizedX === 0 &&
+      mouseLookState.normalizedY === 0 &&
+      mouseLookState.holdMs <= 0
+    ) {
+      mouseLookState.active = false;
+    }
+  }
+
+  return recomputeInputState();
+}
+
+function applyMouseFlightPointer(clientX, clientY) {
+  if (controlState.flightMode !== FLIGHT_CONTROL_MODE_MOUSE || flightState.preflightVisible) {
+    return;
+  }
+  const rect = renderer.domElement.getBoundingClientRect();
+  if (rect.width <= 0 || rect.height <= 0) {
+    return;
+  }
+
+  mouseLookState.aimYaw = THREE.MathUtils.clamp(
+    ((clientX - rect.left) / rect.width) * 2 - 1,
+    -1,
+    1
+  );
+  mouseLookState.aimPitch = THREE.MathUtils.clamp(
+    1 - ((clientY - rect.top) / rect.height) * 2,
+    -1,
+    1
+  );
+  mouseLookState.holdMs = MOUSE_FLIGHT_INPUT_HOLD_MS;
+  mouseLookState.active = true;
+  if (updateMouseFlightSteering(0, true)) {
+    inputStreamAccumulatorMs = INPUT_STREAM_INTERVAL_MS;
+  }
+}
+
+function applyMouseFlightDelta(deltaX, deltaY) {
+  if (controlState.flightMode !== FLIGHT_CONTROL_MODE_MOUSE || flightState.preflightVisible) {
+    return;
+  }
+  const sensitivity = clampMouseSensitivity(settingsState.mouseSensitivity);
+  mouseLookState.aimYaw = THREE.MathUtils.clamp(
+    mouseLookState.aimYaw + deltaX * MOUSE_FLIGHT_POINTER_SENSITIVITY_X * sensitivity,
+    -1,
+    1
+  );
+  mouseLookState.aimPitch = THREE.MathUtils.clamp(
+    mouseLookState.aimPitch - deltaY * MOUSE_FLIGHT_POINTER_SENSITIVITY_Y * sensitivity,
+    -1,
+    1
+  );
+  mouseLookState.holdMs = MOUSE_FLIGHT_INPUT_HOLD_MS;
+  mouseLookState.active = true;
+  if (updateMouseFlightSteering(0, true)) {
+    inputStreamAccumulatorMs = INPUT_STREAM_INTERVAL_MS;
+  }
+}
+
+function setModeButtonActive(button, active) {
+  button.style.background = active
+    ? "rgba(53, 98, 128, 0.94)"
+    : "rgba(26, 49, 68, 0.88)";
+  button.style.borderColor = active
+    ? "rgba(160, 222, 255, 0.72)"
+    : "rgba(130, 182, 225, 0.45)";
+  button.style.color = active ? "#f3fbff" : "#d9f7ff";
+}
+
+function persistAuthState() {
+  persistAuth({
+    username: authState.username,
+    sessionToken: authState.sessionToken
+  });
+}
+
+function updateAuthPanel() {
+  const hasSavedSession = Boolean(authState.sessionToken && authState.username);
+  const isResume = authState.mode === "resume" && hasSavedSession;
+  const isReset = authState.mode === "reset";
+  const isRegister = authState.mode === "register";
+  const isLogin = !isResume && !isRegister && !isReset;
+
+  if (isResume) {
+    accountUsernameInput.value = authState.username;
+  }
+
+  resumeModeButton.style.display = hasSavedSession ? "inline-flex" : "none";
+  signOutButton.style.display = hasSavedSession ? "inline-flex" : "none";
+
+  setModeButtonActive(resumeModeButton, isResume);
+  setModeButtonActive(loginModeButton, isLogin);
+  setModeButtonActive(resetModeButton, isReset);
+  setModeButtonActive(registerModeButton, isRegister);
+
+  accountUsernameInput.disabled = isResume;
+  accountPasswordInput.disabled = isResume;
+  accountConfirmInput.disabled = !(isRegister || isReset);
+  accountUsernameInput.style.opacity = isResume ? "0.7" : "1";
+  accountPasswordInput.style.opacity = isResume ? "0.7" : "1";
+  accountConfirmInput.style.opacity = isRegister || isReset ? "1" : "0.7";
+  accountPasswordRow.style.display = isResume ? "none" : "grid";
+  accountConfirmInput.style.display = isRegister || isReset ? "block" : "none";
+  generatePasswordButton.style.display = isRegister || isReset ? "inline-flex" : "none";
+  togglePasswordVisibilityButton.style.display = isResume ? "none" : "inline-flex";
+  accountPasswordInput.autocomplete =
+    isRegister || isReset ? "new-password" : "current-password";
+  accountPasswordInput.placeholder = isReset
+    ? t("ui.newPasswordPlaceholder")
+    : t("ui.passwordPlaceholder");
+  accountConfirmInput.placeholder = isReset
+    ? t("ui.repeatNewPasswordPlaceholder")
+    : t("ui.repeatPasswordPlaceholder");
+
+  if (isResume) {
+    accountHint.textContent = t("auth.hintResume", { username: authState.username });
+  } else if (isReset) {
+    accountHint.textContent = t("auth.hintReset");
+  } else if (isRegister) {
+    accountHint.textContent = t("auth.hintRegister");
+  } else {
+    accountHint.textContent = t("auth.hintLogin");
+  }
+}
+
+function setAuthMode(mode) {
+  const safeMode =
+    mode === "resume" || mode === "register" || mode === "login" || mode === "reset"
+      ? mode
+      : "login";
+  if (safeMode === "resume" && !authState.sessionToken) {
+    authState.mode = authState.username ? "login" : "register";
+  } else {
+    authState.mode = safeMode;
+  }
+  updateAuthPanel();
+}
+
+function clearAuthSession() {
+  authState.sessionToken = null;
+  authState.authenticated = false;
+  authState.accountUsername = null;
+  authState.username = sanitizeAccountUsernameDraft(accountUsernameInput.value);
+  clearStoredAuth();
+  persistAuthState();
+  signOutButton.style.display = "none";
+  if (authState.mode === "resume") {
+    authState.mode = authState.username ? "login" : "register";
+  }
+  updateAuthPanel();
+}
+
+function clearAuthPasswordFields() {
+  accountPasswordInput.value = "";
+  accountConfirmInput.value = "";
+  setPasswordVisibility(false);
+}
+
+function handleAccountTypingSound() {
+  void ensureAudioUnlocked().then((ready) => {
+    if (ready) {
+      playTypingSound();
+    }
+  });
+}
+
+function handleAuthFieldFocus() {
+  clearMovementInputs();
+}
+
+function forgetSavedAccount() {
+  clearMovementInputs();
+  if (socket && socket.readyState === WebSocket.OPEN && authState.authenticated) {
+    socket.send(JSON.stringify({ type: "auth_logout" }));
+  }
+  clearAuthSession();
+  clearAuthPasswordFields();
+  authState.launchRequested = false;
+  allowAutoReconnect = false;
+  if (!flightState.preflightVisible) {
+    returnToHangar("Account forgotten. Sign in or create a new account.");
+  } else {
+    setLaunchBusy(false);
+    setLaunchStatus("Saved session removed. Sign in again.", "neutral");
+    updateAuthPanel();
+  }
+}
+
+function setPasswordVisibility(visible) {
+  const inputType = visible ? "text" : "password";
+  accountPasswordInput.type = inputType;
+  accountConfirmInput.type = inputType;
+  togglePasswordVisibilityButton.textContent = visible ? t("ui.hide") : t("ui.show");
+}
+
+function buildAuthRequestPayload(preferResume = false) {
+  const username = sanitizeAccountUsernameDraft(accountUsernameInput.value);
+  const password = String(accountPasswordInput.value || "");
+  const confirmation = String(accountConfirmInput.value || "");
+  authState.username = username;
+  persistAuthState();
+
+  const pilotProfile = {
+    name: localProfile.name,
+    shipId: localProfile.shipId
+  };
+
+  const shouldResume =
+    (preferResume || authState.mode === "resume") &&
+    Boolean(authState.sessionToken && authState.username);
+
+  if (shouldResume) {
+    if (!authState.sessionToken || !authState.username) {
+      return {
+        ok: false,
+        message: "Saved session is unavailable. Sign in again.",
+        tone: "error"
+      };
+    }
+    return {
+      ok: true,
+      payload: {
+        type: "auth_resume",
+        sessionToken: authState.sessionToken,
+        profile: pilotProfile
+      }
+    };
+  }
+
+  if (
+    username.length < ACCOUNT_USERNAME_MIN_LENGTH ||
+    username.length > ACCOUNT_USERNAME_MAX_LENGTH
+  ) {
+    return {
+      ok: false,
+      message: "Login must be 3-24 chars: a-z, 0-9, ., _, -.",
+      tone: "error"
+    };
+  }
+
+  if (authState.mode === "register" || authState.mode === "reset") {
+    const passwordError = validatePasswordRules(password);
+    if (passwordError) {
+      return {
+        ok: false,
+        message: passwordError,
+        tone: "error"
+      };
+    }
+    if (password !== confirmation) {
+      return {
+        ok: false,
+        message: "Password confirmation does not match.",
+        tone: "error"
+      };
+    }
+    if (authState.mode === "reset") {
+      return {
+        ok: true,
+        payload: {
+          type: "auth_reset_password",
+          username,
+          password,
+          profile: pilotProfile
+        }
+      };
+    }
+    return {
+      ok: true,
+      payload: {
+        type: "auth_register",
+        username,
+        password,
+        profile: {
+          ...pilotProfile,
+          legacyProfileId: normalizeProfileId(localProfile.profileId)
+        }
+      }
+    };
+  }
+
+  if (!password) {
+    return {
+      ok: false,
+      message: "Enter your password to sign in.",
+      tone: "error"
+    };
+  }
+
+  return {
+    ok: true,
+    payload: {
+      type: "auth_login",
+      username,
+      password,
+      profile: pilotProfile
+    }
+  };
+}
+
+function sendAuthRequest(preferResume = false) {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    return false;
+  }
+
+  const built = buildAuthRequestPayload(preferResume);
+  if (!built.ok) {
+    setLaunchBusy(false);
+    setLaunchStatus(built.message, built.tone || "error");
+    authState.launchRequested = false;
+    return false;
+  }
+
+  socket.send(JSON.stringify(built.payload));
+  return true;
+}
+
 function resolveWebSocketUrl() {
   const envUrl = String(import.meta.env.VITE_WS_URL || "").trim();
   if (envUrl) {
@@ -863,10 +2823,14 @@ function resolveWebSocketUrl() {
   return `${wsProtocol}//${window.location.host}${DEFAULT_WS_PATH}`;
 }
 
+const preferredAuth = readStoredAuth();
 const preferredProfile = readStoredProfile();
 const preferredUiState = readStoredUiState();
+const preferredControlState = readStoredControlState();
+accountUsernameInput.value = preferredAuth.username;
 profileNameInput.value = preferredProfile.name;
 profileShipSelect.value = preferredProfile.shipId;
+signOutButton.style.display = preferredAuth.sessionToken ? "inline-flex" : "none";
 
 function createEmptyProfileSnapshot() {
   return {
@@ -2183,6 +4147,19 @@ const localProfile = {
   name: preferredProfile.name,
   shipId: preferredProfile.shipId
 };
+const authState = {
+  mode: preferredAuth.sessionToken
+    ? "resume"
+    : preferredAuth.username
+      ? "login"
+      : "register",
+  username: preferredAuth.username,
+  sessionToken: preferredAuth.sessionToken,
+  authenticated: false,
+  launchRequested: false,
+  accountUsername: preferredAuth.username || null
+};
+updateAuthPanel();
 const careerState = {
   panelExpanded: preferredUiState.careerPanelExpanded,
   sections: {
@@ -2199,6 +4176,28 @@ const careerState = {
     currentBaseId: STARTER_BASE_ID,
     items: {}
   }
+};
+const settingsState = {
+  panelExpanded: preferredControlState.settingsPanelExpanded,
+  sections: {
+    controls: preferredControlState.sections.controls,
+    audio: preferredControlState.sections.audio,
+    bindings: preferredControlState.sections.bindings
+  },
+  statusText: "Settings synced locally.",
+  statusTone: "neutral",
+  mouseSensitivity: preferredControlState.mouseSensitivity,
+  audio: {
+    music: preferredControlState.audio.music,
+    ui: preferredControlState.audio.ui,
+    events: preferredControlState.audio.events
+  },
+  bindings: { ...preferredControlState.bindings },
+  bindingCodeMap: {},
+  rebindingAction: null
+};
+const languageState = {
+  panelExpanded: false
 };
 function createMusicSlotState() {
   const audio = document.createElement("audio");
@@ -2220,7 +4219,10 @@ const audioState = {
   unlocked: false,
   hidden: document.hidden,
   context: null,
+  masterGain: null,
   sfxMasterGain: null,
+  uiGainNode: null,
+  eventGainNode: null,
   engineGain: null,
   engineOscillator: null,
   engineSecondaryOscillator: null,
@@ -2236,22 +4238,336 @@ const audioState = {
   worldSfxReady: false
 };
 const playerStatsById = new Map();
-let lastSentProfileSignature = "";
 let allowAutoReconnect = false;
 let controlsHintDismissTimer = 0;
 let pendingDisconnectMessage = "Ready to enter the sector.";
 
+function buildBindingCodeMap(bindings) {
+  const map = {};
+  const actionIds = Object.keys(DEFAULT_KEY_BINDINGS);
+  for (let i = 0; i < actionIds.length; i += 1) {
+    const actionId = actionIds[i];
+    const code = bindings?.[actionId];
+    if (typeof code === "string" && code.length > 1) {
+      map[code] = actionId;
+    }
+  }
+  return map;
+}
+
+function refreshBindingCodeMap() {
+  settingsState.bindingCodeMap = buildBindingCodeMap(settingsState.bindings);
+}
+
+function getBindingCode(actionId) {
+  return settingsState.bindings[actionId] || DEFAULT_KEY_BINDINGS[actionId] || "";
+}
+
+function formatBindingCode(code) {
+  if (typeof code !== "string" || code.length === 0) {
+    return "Unbound";
+  }
+  if (code.startsWith("Key")) {
+    return code.slice(3);
+  }
+  if (code.startsWith("Digit")) {
+    return code.slice(5);
+  }
+  if (code === "Space") {
+    return "Space";
+  }
+  if (code === "ShiftLeft" || code === "ShiftRight") {
+    return "Shift";
+  }
+  if (code === "ControlLeft" || code === "ControlRight") {
+    return "Ctrl";
+  }
+  if (code === "AltLeft" || code === "AltRight") {
+    return "Alt";
+  }
+  if (code === "ArrowUp") {
+    return "Up";
+  }
+  if (code === "ArrowDown") {
+    return "Down";
+  }
+  if (code === "ArrowLeft") {
+    return "Left";
+  }
+  if (code === "ArrowRight") {
+    return "Right";
+  }
+  return code.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
+function getBindingLabel(actionId) {
+  return formatBindingCode(getBindingCode(actionId));
+}
+
+function formatBindingCombo(...actionIds) {
+  return actionIds.map((actionId) => getBindingLabel(actionId)).join("/");
+}
+
+function formatHintSegment(bindingLabel, textLabel) {
+  return `${bindingLabel} — ${textLabel}`;
+}
+
+function getShipLabel(shipId) {
+  const normalized = normalizeShipId(shipId);
+  if (currentLanguage === "ru") {
+    if (normalized === "scout") return "Разведчик";
+    if (normalized === "hauler") return "Транспортный";
+    if (normalized === "interceptor") return "Перехватчик";
+    if (normalized === "prospector") return "Старатель";
+  }
+  if (currentLanguage === "es") {
+    if (normalized === "scout") return "Explorador";
+    if (normalized === "hauler") return "Carguero";
+    if (normalized === "interceptor") return "Interceptor";
+    if (normalized === "prospector") return "Prospector";
+  }
+  return SHIP_OPTION_MAP[normalized]?.label || normalized;
+}
+
+function getActionLabel(actionId, languageId = currentLanguage) {
+  const labels = {
+    thrustForward: { en: "Thrust forward", ru: "Тяга вперёд", es: "Empuje adelante" },
+    thrustBackward: { en: "Thrust backward", ru: "Тяга назад", es: "Empuje atrás" },
+    yawLeft: { en: "Yaw left", ru: "Рысканье влево", es: "Guiñada izquierda" },
+    yawRight: { en: "Yaw right", ru: "Рысканье вправо", es: "Guiñada derecha" },
+    pitchUp: { en: "Pitch up", ru: "Тангаж вверх", es: "Cabeceo arriba" },
+    pitchDown: { en: "Pitch down", ru: "Тангаж вниз", es: "Cabeceo abajo" },
+    rollLeft: { en: "Roll left", ru: "Крен влево", es: "Alabeo izquierda" },
+    rollRight: { en: "Roll right", ru: "Крен вправо", es: "Alabeo derecha" },
+    afterburner: { en: "Afterburner", ru: "Форсаж", es: "Poscombustión" },
+    brake: { en: "Brake", ru: "Тормоз", es: "Freno" },
+    fire: { en: "Fire", ru: "Огонь", es: "Disparo" },
+    toggleFlightMode: {
+      en: "Toggle control type",
+      ru: "Переключить тип управления",
+      es: "Cambiar tipo de control"
+    }
+  };
+  return labels[actionId]?.[languageId] || labels[actionId]?.en || actionId;
+}
+
+function translateEffectLabel(type) {
+  if (type === "shield") return currentLanguage === "ru" ? "Щит" : currentLanguage === "es" ? "Escudo" : "Shield";
+  if (type === "turbo") return currentLanguage === "ru" ? "Турбо" : currentLanguage === "es" ? "Turbo" : "Turbo";
+  if (type === "magnet") return currentLanguage === "ru" ? "Магнит" : currentLanguage === "es" ? "Imán" : "Magnet";
+  if (type === "ping") return currentLanguage === "ru" ? "Пинг" : currentLanguage === "es" ? "Ping" : "Ping";
+  if (type === "jammer") return currentLanguage === "ru" ? "Глушение" : currentLanguage === "es" ? "Inhibidor" : "Jammer";
+  return type;
+}
+
+function translateMissionChainLabel(label) {
+  const map = {
+    "Salvage Contracts": { ru: "Контракты на сбор", es: "Contratos de rescate" },
+    "Depot Contracts": { ru: "Контракты на сдачу", es: "Contratos de depósito" },
+    "Excavation Contracts": { ru: "Контракты на добычу", es: "Contratos de excavación" },
+    "Exploration Tasks": { ru: "Задачи исследования", es: "Tareas de exploración" }
+  };
+  return map[label]?.[currentLanguage] || label;
+}
+
+function translateMissionLabel(label) {
+  const map = {
+    "Collect 5 loot units": { ru: "Соберите 5 единиц лута", es: "Recoge 5 unidades de botín" },
+    "Collect 12 loot units": { ru: "Соберите 12 единиц лута", es: "Recoge 12 unidades de botín" },
+    "Collect 24 loot units": { ru: "Соберите 24 единицы лута", es: "Recoge 24 unidades de botín" },
+    "Collect 42 loot units": { ru: "Соберите 42 единицы лута", es: "Recoge 42 unidades de botín" },
+    "Collect 70 loot units": { ru: "Соберите 70 единиц лута", es: "Recoge 70 unidades de botín" },
+    "Deposit 5 cargo": { ru: "Сдайте 5 груза", es: "Deposita 5 de carga" },
+    "Deposit 14 cargo": { ru: "Сдайте 14 груза", es: "Deposita 14 de carga" },
+    "Deposit 28 cargo": { ru: "Сдайте 28 груза", es: "Deposita 28 de carga" },
+    "Deposit 48 cargo": { ru: "Сдайте 48 груза", es: "Deposita 48 de carga" },
+    "Shatter 3 asteroids": { ru: "Разбейте 3 астероида", es: "Destruye 3 asteroides" },
+    "Shatter 8 asteroids": { ru: "Разбейте 8 астероидов", es: "Destruye 8 asteroides" },
+    "Shatter 16 asteroids": { ru: "Разбейте 16 астероидов", es: "Destruye 16 asteroides" },
+    "Shatter 30 asteroids": { ru: "Разбейте 30 астероидов", es: "Destruye 30 asteroides" },
+    "Discover 1 frontier base": { ru: "Откройте 1 дальнюю базу", es: "Descubre 1 base fronteriza" },
+    "Discover 2 frontier bases": { ru: "Откройте 2 дальние базы", es: "Descubre 2 bases fronterizas" },
+    "Set a new home base": { ru: "Назначьте новую домашнюю базу", es: "Fija una nueva base principal" },
+    "Use a long-range teleport": { ru: "Используйте дальний телепорт", es: "Usa un teletransporte de largo alcance" }
+  };
+  return map[label]?.[currentLanguage] || label;
+}
+
+function setSettingsStatus(text, tone = "neutral") {
+  settingsState.statusText = String(text || "Settings synced locally.");
+  settingsState.statusTone = tone;
+}
+
+function getSettingsStatusColor() {
+  if (settingsState.statusTone === "error") {
+    return "#ffb6b6";
+  }
+  if (settingsState.statusTone === "success") {
+    return "#bff7c1";
+  }
+  return "#9bc3e2";
+}
+
+function persistSettingsState() {
+  persistControlState(controlState, settingsState);
+}
+
+function updateLanguageUi() {
+  const currentOption =
+    LANGUAGE_OPTIONS.find((option) => option.id === currentLanguage) ||
+    LANGUAGE_OPTIONS[0];
+  languageToggleButton.textContent = `${currentOption.flag} ${currentOption.short}`;
+  languageToggleButton.title = `${t("lang.label")}: ${currentOption.nativeLabel}`;
+  languagePanel.style.display = languageState.panelExpanded ? "block" : "none";
+  languagePanel.replaceChildren();
+
+  const panelHeader = document.createElement("div");
+  panelHeader.textContent = t("lang.label");
+  panelHeader.style.marginBottom = "6px";
+  panelHeader.style.fontSize = "10px";
+  panelHeader.style.letterSpacing = "0.08em";
+  panelHeader.style.textTransform = "uppercase";
+  panelHeader.style.color = "#9bc3e2";
+  languagePanel.appendChild(panelHeader);
+
+  for (let i = 0; i < LANGUAGE_OPTIONS.length; i += 1) {
+    const option = LANGUAGE_OPTIONS[i];
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = `${option.flag} ${option.nativeLabel}`;
+    stylePartyButton(button);
+    button.style.display = "flex";
+    button.style.alignItems = "center";
+    button.style.justifyContent = "flex-start";
+    button.style.gap = "8px";
+    button.style.width = "100%";
+    button.style.padding = "5px 8px";
+    button.style.fontSize = "10px";
+    if (option.id === currentLanguage) {
+      button.style.borderColor = "rgba(158, 226, 255, 0.72)";
+    }
+    button.addEventListener("click", () => {
+      currentLanguage = option.id;
+      persistLanguage(currentLanguage);
+      languageState.panelExpanded = false;
+      updateLocalizedUi();
+    });
+    languagePanel.appendChild(button);
+    if (i < LANGUAGE_OPTIONS.length - 1) {
+      button.style.marginBottom = "4px";
+    }
+  }
+}
+
+function updateLocalizedUi() {
+  preflightTitle.textContent = "Starseeker";
+  preflightSubtitle.textContent = t("preflight.subtitle");
+  accountHeader.textContent = t("ui.account");
+  resumeModeButton.textContent = t("ui.resume");
+  loginModeButton.textContent = t("ui.signIn");
+  resetModeButton.textContent = t("ui.reset");
+  registerModeButton.textContent = t("ui.create");
+  signOutButton.textContent = t("ui.forget");
+  generatePasswordButton.textContent = t("ui.generate");
+  togglePasswordVisibilityButton.textContent =
+    accountPasswordInput.type === "text" ? t("ui.hide") : t("ui.show");
+  accountUsernameInput.placeholder = t("ui.loginPlaceholder");
+  accountPasswordInput.placeholder =
+    authState.mode === "reset" ? t("ui.newPasswordPlaceholder") : t("ui.passwordPlaceholder");
+  accountConfirmInput.placeholder =
+    authState.mode === "reset"
+      ? t("ui.repeatNewPasswordPlaceholder")
+      : t("ui.repeatPasswordPlaceholder");
+  profileHeader.textContent = t("ui.pilot");
+  profileNameInput.placeholder = t("ui.pilotNamePlaceholder");
+  for (let i = 0; i < SHIP_OPTIONS.length; i += 1) {
+    const option = profileShipSelect.options[i];
+    if (option) {
+      option.textContent = getShipLabel(SHIP_OPTIONS[i].id);
+    }
+  }
+  profileHint.textContent = t("preflight.profileHint");
+  partyHeader.textContent = t("ui.crew");
+  hangarButton.textContent = t("ui.rejoin");
+  partyCollapseButton.textContent = t("ui.hide");
+  createPartyButton.textContent = t("ui.create");
+  joinPartyButton.textContent = t("ui.join");
+  copyPartyButton.textContent = t("ui.copy");
+  roomHeader.textContent = t("ui.room");
+  createRoomButton.textContent = t("ui.private");
+  joinRoomButton.textContent = t("ui.join");
+  publicRoomButton.textContent = t("ui.public");
+  copyRoomButton.textContent = t("ui.copy");
+  launchButton.textContent = t("ui.launch");
+  preflightActionHint.textContent = t("preflight.actionHint");
+  partyToggleButton.textContent = t("ui.crew");
+  careerToggleButton.textContent = t("ui.career");
+  settingsToggleButton.textContent = t("ui.settings");
+  updatePreflightControlsHintText();
+  updateControlsHintText();
+  updateControlModeUi();
+  setLaunchStatus(launchUiState.text, launchUiState.tone);
+  updateAuthPanel();
+  updatePartyPanel();
+  updateCareerPanel(true);
+  updateSettingsPanel();
+  updatePlayersPanel();
+  updateHud();
+  updateLanguageUi();
+}
+
+function swapBindingAssignment(actionId, nextCode) {
+  const previousCode = getBindingCode(actionId);
+  const actionIds = Object.keys(settingsState.bindings);
+  for (let i = 0; i < actionIds.length; i += 1) {
+    const otherActionId = actionIds[i];
+    if (otherActionId !== actionId && settingsState.bindings[otherActionId] === nextCode) {
+      settingsState.bindings[otherActionId] = previousCode;
+      break;
+    }
+  }
+  settingsState.bindings[actionId] = nextCode;
+  refreshBindingCodeMap();
+}
+
+refreshBindingCodeMap();
+
 const REMOTE_INTERPOLATION_DELAY_MS = 130;
 const REMOTE_BUFFER_SIZE = 5;
 const REMOTE_EXTRAPOLATION_LIMIT_MS = 120;
+const INPUT_STREAM_INTERVAL_MS = 50;
 const LOCAL_PREDICTION_STEP_MAX = 0.05;
 const LOCAL_PENDING_INPUT_BUFFER_SIZE = 48;
 const LOCAL_RECONCILE_POSITION_BLEND = 0.34;
 const LOCAL_RECONCILE_ROTATION_BLEND = 0.38;
 const LOCAL_RECONCILE_VELOCITY_BLEND = 0.42;
 const LOCAL_RECONCILE_ANGULAR_BLEND = 0.44;
+const LOCAL_RECONCILE_POSITION_DEADZONE = 0.06;
+const LOCAL_RECONCILE_ROTATION_DEADZONE = 0.012;
 const LOCAL_RECONCILE_SNAP_DISTANCE = 10;
 const LOCAL_RECONCILE_SNAP_ANGLE = Math.PI * 0.42;
+const LOCAL_RENDER_POSITION_DAMPING = 18;
+const LOCAL_RENDER_ROTATION_DAMPING = 20;
+const LOCAL_RENDER_SNAP_DISTANCE = 3.6;
+const LOCAL_RENDER_SNAP_ANGLE = 0.16;
+const CAMERA_LOOK_DAMPING = 7.5;
+const CAMERA_MOUSE_LOOK_DAMPING = 0.95;
+const CAMERA_LOOK_DISTANCE = 4.4;
+const CAMERA_ORIENTATION_SNAP_ANGLE = 1.1;
+const CAMERA_MOUSE_SNAP_ANGLE = Math.PI * 0.94;
+const MOUSE_FLIGHT_DEADZONE = 0.035;
+const MOUSE_FLIGHT_RESPONSE = 10.2;
+const MOUSE_FLIGHT_TURN_GAIN_X = 1.82;
+const MOUSE_FLIGHT_TURN_GAIN_Y = 1.58;
+const MOUSE_FLIGHT_AIM_CHASE_SPEED = 6.4;
+const MOUSE_FLIGHT_AIM_SETTLE_EPSILON = 0.004;
+const MOUSE_FLIGHT_INPUT_HOLD_MS = 90;
+const MOUSE_LOOK_YAW_RATE_MULTIPLIER = 2.05;
+const MOUSE_LOOK_PITCH_RATE_MULTIPLIER = 1.82;
+const MOUSE_FLIGHT_POINTER_SENSITIVITY_X = 0.0055;
+const MOUSE_FLIGHT_POINTER_SENSITIVITY_Y = 0.0048;
+const MOUSE_AIM_MARKER_SCREEN_RATIO_X = 0.46;
+const MOUSE_AIM_MARKER_SCREEN_RATIO_Y = 0.42;
 const LOCAL_YAW_RATE = 1.8;
 const LOCAL_PITCH_RATE = 1.45;
 const LOCAL_ROLL_RATE = 2.15;
@@ -2283,6 +4599,8 @@ const predictedState = createMovementState();
 const reconciledState = createMovementState();
 const pendingInputs = [];
 const localForward = new THREE.Vector3(0, 0, -1);
+const shipForwardVector = new THREE.Vector3();
+const shipUpVector = new THREE.Vector3();
 const forwardVector = new THREE.Vector3();
 const cameraOffset = new THREE.Vector3();
 const cameraTargetPosition = new THREE.Vector3();
@@ -2291,6 +4609,21 @@ const orientationEuler = new THREE.Euler(0, 0, 0, "YXZ");
 const remoteInterpolationPosition = new THREE.Vector3();
 const remoteInterpolationVelocity = new THREE.Vector3();
 const remoteInterpolationQuaternion = new THREE.Quaternion();
+const localRenderPosition = new THREE.Vector3();
+const localRenderQuaternion = new THREE.Quaternion();
+const localPredictedForward = new THREE.Vector3();
+const mouseFlightFirePoint = new THREE.Vector3();
+const mouseFlightFireProjected = new THREE.Vector3();
+const cameraLookForward = new THREE.Vector3(0, 0, -1);
+const cameraFollowQuaternion = new THREE.Quaternion();
+const cameraDesiredQuaternion = new THREE.Quaternion();
+const cameraVelocityDirection = new THREE.Vector3();
+const cameraDesiredForward = new THREE.Vector3();
+const cameraDesiredUp = new THREE.Vector3();
+const cameraDesiredRight = new THREE.Vector3();
+const cameraReferenceUp = new THREE.Vector3();
+const cameraLookMatrix = new THREE.Matrix4();
+const cameraOrigin = new THREE.Vector3(0, 0, 0);
 const nearFieldLocalVelocity = new THREE.Vector3();
 const cameraUpVector = new THREE.Vector3();
 const cameraRightVector = new THREE.Vector3();
@@ -2306,6 +4639,24 @@ const LOCAL_UP_AXIS = new THREE.Vector3(0, 1, 0);
 const LOCAL_PITCH_AXIS = new THREE.Vector3(1, 0, 0);
 const LOCAL_ROLL_AXIS = new THREE.Vector3(0, 0, -1);
 const localPredictionStepQuat = new THREE.Quaternion();
+const controlState = {
+  flightMode: preferredControlState.flightMode,
+  localVisualInitialized: false,
+  cameraOrientationInitialized: false
+};
+const mouseLookState = {
+  pointerLocked: false,
+  aimYaw: 0,
+  aimPitch: 0,
+  screenX: 0,
+  screenY: 0,
+  fireScreenX: 0,
+  fireScreenY: 0,
+  normalizedX: 0,
+  normalizedY: 0,
+  holdMs: 0,
+  active: false
+};
 const localPredictionForward = new THREE.Vector3();
 let nextInputSequence = 0;
 
@@ -2329,16 +4680,28 @@ function createAudioContextIfNeeded() {
   }
   const context = new AudioContextCtor();
   const masterGain = context.createGain();
-  masterGain.gain.value = SFX_MASTER_VOLUME;
+  const sfxGain = context.createGain();
+  const uiGain = context.createGain();
+  const eventGain = context.createGain();
+  masterGain.gain.value = 1;
+  sfxGain.gain.value = SFX_MASTER_VOLUME;
+  uiGain.gain.value = settingsState.audio.ui;
+  eventGain.gain.value = settingsState.audio.events;
+  uiGain.connect(sfxGain);
+  eventGain.connect(sfxGain);
+  sfxGain.connect(masterGain);
   masterGain.connect(context.destination);
   audioState.context = context;
-  audioState.sfxMasterGain = masterGain;
+  audioState.masterGain = masterGain;
+  audioState.sfxMasterGain = sfxGain;
+  audioState.uiGainNode = uiGain;
+  audioState.eventGainNode = eventGain;
   return context;
 }
 
 function ensureEngineNodes() {
   const context = createAudioContextIfNeeded();
-  if (!context || !audioState.sfxMasterGain) {
+  if (!context || !audioState.eventGainNode) {
     return false;
   }
   if (audioState.engineGain && audioState.engineOscillator && audioState.engineSecondaryOscillator) {
@@ -2364,7 +4727,7 @@ function ensureEngineNodes() {
   primary.connect(filter);
   secondary.connect(filter);
   filter.connect(gain);
-  gain.connect(audioState.sfxMasterGain);
+  gain.connect(audioState.eventGainNode);
   primary.start();
   secondary.start();
 
@@ -2385,8 +4748,41 @@ async function ensureAudioUnlocked() {
     }
   }
   ensureEngineNodes();
+  applyAudioSettings();
   audioState.unlocked = true;
   return true;
+}
+
+function applyAudioSettings() {
+  if (audioState.context) {
+    const now = audioState.context.currentTime;
+    if (audioState.uiGainNode) {
+      audioState.uiGainNode.gain.cancelScheduledValues(now);
+      audioState.uiGainNode.gain.setTargetAtTime(
+        clampUnitValue(settingsState.audio.ui, DEFAULT_AUDIO_LEVELS.ui),
+        now,
+        0.03
+      );
+    }
+    if (audioState.eventGainNode) {
+      audioState.eventGainNode.gain.cancelScheduledValues(now);
+      audioState.eventGainNode.gain.setTargetAtTime(
+        clampUnitValue(settingsState.audio.events, DEFAULT_AUDIO_LEVELS.events),
+        now,
+        0.03
+      );
+    }
+  }
+  for (let i = 0; i < audioState.musicSlots.length; i += 1) {
+    const slot = audioState.musicSlots[i];
+    if (slot.trackId) {
+      slot.audio.volume = THREE.MathUtils.clamp(
+        slot.currentVolume * clampUnitValue(settingsState.audio.music, DEFAULT_AUDIO_LEVELS.music),
+        0,
+        1
+      );
+    }
+  }
 }
 
 function getMusicSlot(index) {
@@ -2549,7 +4945,11 @@ function updateMusicPlayback(nowMs) {
       slot.currentVolume = slot.fadeTo;
     }
 
-    slot.audio.volume = THREE.MathUtils.clamp(slot.currentVolume, 0, 1);
+    slot.audio.volume = THREE.MathUtils.clamp(
+      slot.currentVolume * clampUnitValue(settingsState.audio.music, DEFAULT_AUDIO_LEVELS.music),
+      0,
+      1
+    );
 
     if (slot.currentVolume <= 0.001 && slot.fadeTo <= 0.001) {
       stopMusicSlot(i);
@@ -2636,22 +5036,23 @@ function updateEngineHum() {
   );
 }
 
-function createSfxGain(volume, now, attack = 0.008, release = 0.12) {
+function createSfxGain(volume, now, attack = 0.008, release = 0.12, bus = "events") {
   const context = audioState.context;
-  if (!context || !audioState.sfxMasterGain) {
+  const busNode = bus === "ui" ? audioState.uiGainNode : audioState.eventGainNode;
+  if (!context || !busNode) {
     return null;
   }
   const gain = context.createGain();
   gain.gain.setValueAtTime(0.0001, now);
   gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, volume), now + attack);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + release);
-  gain.connect(audioState.sfxMasterGain);
+  gain.connect(busNode);
   return gain;
 }
 
 function scheduleOscPulse(options) {
   const context = audioState.context;
-  if (!context || !audioState.sfxMasterGain) {
+  if (!context) {
     return;
   }
 
@@ -2661,7 +5062,8 @@ function scheduleOscPulse(options) {
     options.volume ?? 0.05,
     now,
     options.attack ?? 0.008,
-    options.release ?? 0.12
+    options.release ?? 0.12,
+    options.bus || "events"
   );
   if (!gain) {
     return;
@@ -2686,7 +5088,7 @@ function createNoiseBuffer(context) {
 
 function playNoiseBurst(options = {}) {
   const context = audioState.context;
-  if (!context || !audioState.sfxMasterGain) {
+  if (!context) {
     return;
   }
   const now = context.currentTime + (options.delay || 0);
@@ -2701,7 +5103,8 @@ function playNoiseBurst(options = {}) {
     options.volume ?? 0.03,
     now,
     options.attack ?? 0.002,
-    options.release ?? 0.09
+    options.release ?? 0.09,
+    options.bus || "events"
   );
   if (!gain) {
     return;
@@ -2728,6 +5131,7 @@ function playUiSound(kind = "click") {
       type: "triangle",
       startFreq: 540,
       endFreq: 280,
+      bus: "ui",
       volume: 0.085,
       attack: 0.003,
       release: 0.07,
@@ -2742,6 +5146,7 @@ function playUiSound(kind = "click") {
       type: "sine",
       startFreq: 620,
       endFreq: 880,
+      bus: "ui",
       volume: 0.11,
       attack: 0.002,
       release: 0.08,
@@ -2755,6 +5160,7 @@ function playUiSound(kind = "click") {
     type: "triangle",
     startFreq: 680,
     endFreq: 520,
+    bus: "ui",
     volume: 0.082,
     attack: 0.002,
     release: 0.06,
@@ -2776,6 +5182,7 @@ function playTypingSound() {
     type: "sine",
     startFreq: 1180,
     endFreq: 920,
+    bus: "ui",
     volume: 0.058,
     attack: 0.001,
     release: 0.05,
@@ -2868,6 +5275,7 @@ function playSequence(frequencies, options = {}) {
       type: options.type || "sine",
       startFreq: frequencies[i],
       endFreq: frequencies[i] * (options.endMultiplier || 1.02),
+      bus: options.bus || "events",
       volume: options.volume ?? 0.03,
       attack: options.attack ?? 0.003,
       release: options.release ?? 0.11,
@@ -2938,6 +5346,7 @@ function playFeedbackSound(kind = "confirm") {
   if (kind === "error") {
     playSequence([320, 260], {
       type: "triangle",
+      bus: "ui",
       volume: 0.03,
       step: 0.05,
       stopAfter: 0.11
@@ -2981,25 +5390,17 @@ const inputKeys = {
   e: false,
   up: false,
   down: false,
+  lookYaw: 0,
+  lookPitch: 0,
   shift: false,
   space: false
 };
 
-const physicalPressed = {
-  KeyW: false,
-  KeyS: false,
-  KeyA: false,
-  KeyD: false,
-  KeyQ: false,
-  KeyE: false,
-  ArrowUp: false,
-  ArrowDown: false,
-  ShiftLeft: false,
-  ShiftRight: false,
-  Space: false
-};
+const physicalPressed = Object.fromEntries(
+  MOVEMENT_BINDING_ACTIONS.map((actionId) => [actionId, false])
+);
 
-const controlKeyCodes = Object.keys(physicalPressed);
+const controlKeyActions = Object.keys(physicalPressed);
 
 function parseEffects(rawEffects) {
   const effects = Array.isArray(rawEffects) ? rawEffects : [];
@@ -3027,12 +5428,12 @@ function parseEffects(rawEffects) {
 
 function summarizeEffects(effects) {
   if (!effects || effects.length === 0) {
-    return "none";
+    return t("ui.none");
   }
   const labels = [];
   for (let i = 0; i < effects.length; i += 1) {
     const effect = effects[i];
-    const label = EFFECT_TYPE_LABEL[effect.type] || effect.type;
+    const label = translateEffectLabel(effect.type);
     labels.push(`${label}(${Math.ceil(effect.remainingMs / 1000)}s)`);
   }
   return labels.join(", ");
@@ -3066,6 +5467,8 @@ function cloneInputState(keys) {
     e: Boolean(keys?.e),
     up: Boolean(keys?.up),
     down: Boolean(keys?.down),
+    lookYaw: THREE.MathUtils.clamp(Number(keys?.lookYaw) || 0, -1, 1),
+    lookPitch: THREE.MathUtils.clamp(Number(keys?.lookPitch) || 0, -1, 1),
     shift: Boolean(keys?.shift),
     space: Boolean(keys?.space)
   };
@@ -3081,6 +5484,8 @@ function createEmptyInputState() {
     e: false,
     up: false,
     down: false,
+    lookYaw: 0,
+    lookPitch: 0,
     shift: false,
     space: false
   };
@@ -3177,12 +5582,22 @@ function simulateMovementStateStep(state, keys, dt) {
   }
 
   const modifiers = getLocalMovementModifiers();
-  const yawInput = (keys.a ? 1 : 0) + (keys.d ? -1 : 0);
-  const pitchInput = (keys.up ? 1 : 0) + (keys.down ? -1 : 0);
+  const keyboardYawInput = THREE.MathUtils.clamp((keys.a ? 1 : 0) + (keys.d ? -1 : 0), -1, 1);
+  const keyboardPitchInput = THREE.MathUtils.clamp(
+    (keys.up ? 1 : 0) + (keys.down ? -1 : 0),
+    -1,
+    1
+  );
+  const mouseYawInput = THREE.MathUtils.clamp(Number(keys.lookYaw) || 0, -1, 1);
+  const mousePitchInput = THREE.MathUtils.clamp(Number(keys.lookPitch) || 0, -1, 1);
   const rollInput = (keys.q ? -1 : 0) + (keys.e ? 1 : 0);
 
-  const yawTarget = yawInput * LOCAL_YAW_RATE;
-  const pitchTarget = pitchInput * LOCAL_PITCH_RATE;
+  const yawTarget =
+    keyboardYawInput * LOCAL_YAW_RATE +
+    mouseYawInput * LOCAL_YAW_RATE * MOUSE_LOOK_YAW_RATE_MULTIPLIER;
+  const pitchTarget =
+    keyboardPitchInput * LOCAL_PITCH_RATE +
+    mousePitchInput * LOCAL_PITCH_RATE * MOUSE_LOOK_PITCH_RATE_MULTIPLIER;
   const rollTarget = rollInput * LOCAL_ROLL_RATE;
 
   state.angularVel.yaw = dampScalar(
@@ -3204,14 +5619,14 @@ function simulateMovementStateStep(state, keys, dt) {
     dt
   );
 
-  if (yawInput === 0) {
+  if (keyboardYawInput === 0 && Math.abs(mouseYawInput) < 1e-4) {
     state.angularVel.yaw = exponentialDampScalar(
       state.angularVel.yaw,
       LOCAL_ANGULAR_DAMPING,
       dt
     );
   }
-  if (pitchInput === 0) {
+  if (keyboardPitchInput === 0 && Math.abs(mousePitchInput) < 1e-4) {
     state.angularVel.pitch = exponentialDampScalar(
       state.angularVel.pitch,
       LOCAL_ANGULAR_DAMPING,
@@ -3281,12 +5696,31 @@ function getQuaternionAngleDelta(left, right) {
 }
 
 function clearMovementInputs() {
-  for (let i = 0; i < controlKeyCodes.length; i += 1) {
-    physicalPressed[controlKeyCodes[i]] = false;
+  for (let i = 0; i < controlKeyActions.length; i += 1) {
+    physicalPressed[controlKeyActions[i]] = false;
   }
+  mouseLookState.normalizedX = 0;
+  mouseLookState.normalizedY = 0;
   if (recomputeInputState()) {
     sendInputState();
   }
+}
+
+function isInteractiveUiTarget(target) {
+  if (!(target instanceof Element)) {
+    return false;
+  }
+  if (target === renderer.domElement || renderer.domElement.contains(target)) {
+    return false;
+  }
+  if (target.closest("button, input, select, textarea, label")) {
+    return true;
+  }
+  return Boolean(
+    target.closest(
+      "#preflight-overlay, #party-panel, #career-panel, #settings-panel, #language-panel"
+    )
+  );
 }
 
 function setInGameUiVisible(visible) {
@@ -3295,6 +5729,9 @@ function setInGameUiVisible(visible) {
     visible && flightState.serverConnected ? "block" : "none";
   careerToggleButton.style.display =
     visible && flightState.serverConnected ? "block" : "none";
+  controlModeButton.style.display =
+    visible && flightState.serverConnected ? "inline-flex" : "none";
+  settingsToggleButton.style.display = "inline-flex";
   partyPanel.style.display =
     visible && flightState.serverConnected && flightState.partyPanelExpanded
       ? "block"
@@ -3303,23 +5740,24 @@ function setInGameUiVisible(visible) {
     visible && flightState.serverConnected && careerState.panelExpanded
       ? "block"
       : "none";
+  settingsPanel.style.display = settingsState.panelExpanded ? "block" : "none";
   controlsHint.style.display = visible ? "block" : "none";
   statusPanel.style.display = visible ? statusPanel.style.display : "none";
   scannerPanel.style.display = visible ? scannerPanel.style.display : "none";
   if (!visible) {
     playersPanel.style.display = "none";
   }
+  updateControlModeUi();
+  updateSettingsPanel();
 }
 
 function showPreflight(message = "Ready to enter the sector.") {
   flightState.preflightVisible = true;
   flightState.partyPanelExpanded = false;
   preflightOverlay.style.display = "flex";
-  launchStatus.textContent = message;
-  launchStatus.style.color = "#9bc3e2";
-  launchButton.disabled = false;
-  launchButton.style.opacity = "1";
-  launchButton.style.cursor = "pointer";
+  setLaunchStatus(message, "neutral");
+  setLaunchBusy(false);
+  updateAuthPanel();
   setInGameUiVisible(false);
 }
 
@@ -3378,7 +5816,7 @@ function getCareerStatusColor() {
   return "#9bc3e2";
 }
 
-function formatBaseName(baseState, fallback = "Unknown Relay") {
+function formatBaseName(baseState, fallback = t("ui.unknownRelay")) {
   if (baseState && typeof baseState.name === "string" && baseState.name.length > 0) {
     return baseState.name;
   }
@@ -3388,7 +5826,7 @@ function formatBaseName(baseState, fallback = "Unknown Relay") {
 function createCareerSectionHeader(label, expanded, onClick) {
   const button = document.createElement("button");
   button.type = "button";
-  button.textContent = `${expanded ? "Hide" : "Show"} ${label}`;
+  button.textContent = `${expanded ? t("ui.hide") : t("ui.show")} ${label}`;
   stylePartyButton(button);
   button.style.width = "100%";
   button.style.display = "flex";
@@ -3445,8 +5883,8 @@ function renderCareerPanel() {
   const visible = !flightState.preflightVisible && flightState.serverConnected;
   careerToggleButton.style.display = visible ? "block" : "none";
   careerToggleButton.textContent = careerState.panelExpanded
-    ? "Hide Career"
-    : `Career · L${careerState.profile.level}`;
+    ? `${t("ui.hide")} ${t("ui.career")}`
+    : `${t("ui.career")} · L${careerState.profile.level}`;
   careerPanel.style.display = visible && careerState.panelExpanded ? "block" : "none";
   if (!visible || !careerState.panelExpanded) {
     return;
@@ -3481,7 +5919,7 @@ function renderCareerPanel() {
   headerRow.style.gap = "8px";
 
   const header = document.createElement("div");
-  header.textContent = "Career";
+  header.textContent = t("ui.career");
   header.style.fontSize = "11px";
   header.style.letterSpacing = "0.08em";
   header.style.textTransform = "uppercase";
@@ -3489,7 +5927,7 @@ function renderCareerPanel() {
 
   const collapseButton = document.createElement("button");
   collapseButton.type = "button";
-  collapseButton.textContent = "Hide";
+  collapseButton.textContent = t("ui.hide");
   stylePartyButton(collapseButton);
   collapseButton.style.padding = "4px 8px";
   collapseButton.style.fontSize = "10px";
@@ -3503,14 +5941,14 @@ function renderCareerPanel() {
   careerPanel.appendChild(headerRow);
 
   const status = document.createElement("div");
-  status.textContent = careerState.statusText;
+  status.textContent = localizeRuntimeText(careerState.statusText);
   status.style.marginTop = "5px";
   status.style.minHeight = "15px";
   status.style.color = getCareerStatusColor();
   careerPanel.appendChild(status);
 
   const profileHeader = createCareerSectionHeader(
-    "Profile",
+    t("ui.profile"),
     careerState.sections.profile,
     () => {
       careerState.sections.profile = !careerState.sections.profile;
@@ -3530,43 +5968,46 @@ function renderCareerPanel() {
     profileBody.style.gap = "4px";
 
     const pilotLine = document.createElement("div");
-    pilotLine.textContent = `${profile.name} · ${
-      SHIP_OPTION_MAP[profile.shipId]?.label || profile.shipId
-    }`;
+    pilotLine.textContent = `${profile.name} · ${getShipLabel(profile.shipId)}`;
     profileBody.appendChild(pilotLine);
 
     const titleLine = document.createElement("div");
-    titleLine.textContent = `Level ${profile.level} · ${profile.title}`;
+    titleLine.textContent = `${t("ui.level", { level: profile.level })} · ${profile.title}`;
     titleLine.style.color = "#eef7ff";
     profileBody.appendChild(titleLine);
 
     const xpLine = document.createElement("div");
     xpLine.textContent =
       profile.level >= MAX_LEVEL
-        ? "Rank capped at level 50."
+        ? t("ui.rankCapped")
         : `XP ${profile.xpIntoLevel}/${profile.xpForNextLevel}`;
     profileBody.appendChild(xpLine);
     profileBody.appendChild(createMiniProgressBar(xpProgress, "#8fdcff"));
 
     const homeLine = document.createElement("div");
-    homeLine.textContent = `Home ${formatBaseName(homeBase, "Solara Station")}`;
+    homeLine.textContent = `${t("ui.home")} ${formatBaseName(homeBase, "Solara Station")}`;
     profileBody.appendChild(homeLine);
 
     const dockedLine = document.createElement("div");
     dockedLine.textContent = currentBase
-      ? `Docked ${formatBaseName(currentBase)}`
-      : "Docked none";
+      ? `${t("ui.docked")} ${formatBaseName(currentBase)}`
+      : t("ui.dockedNone");
     dockedLine.style.color = "#9bc3e2";
     profileBody.appendChild(dockedLine);
 
     const statsLine = document.createElement("div");
-    statsLine.textContent = `Loot ${profile.stats.lootCollected} · Rocks ${profile.stats.asteroidsDestroyed} · Missions ${profile.stats.missionsCompleted} · Bases ${profile.stats.basesDiscovered}`;
+    statsLine.textContent = t("ui.lootStats", {
+      loot: profile.stats.lootCollected,
+      rocks: profile.stats.asteroidsDestroyed,
+      missions: profile.stats.missionsCompleted,
+      bases: profile.stats.basesDiscovered
+    });
     profileBody.appendChild(statsLine);
     careerPanel.appendChild(profileBody);
   }
 
   const missionsHeader = createCareerSectionHeader(
-    "Contracts",
+    t("ui.contracts"),
     careerState.sections.missions,
     () => {
       careerState.sections.missions = !careerState.sections.missions;
@@ -3586,7 +6027,7 @@ function renderCareerPanel() {
     const missions = Array.isArray(profile.activeMissions) ? profile.activeMissions : [];
     if (missions.length === 0) {
       const empty = document.createElement("div");
-      empty.textContent = "All current chains completed.";
+      empty.textContent = t("ui.allChainsCompleted");
       empty.style.color = "#9bc3e2";
       missionsBody.appendChild(empty);
     }
@@ -3600,12 +6041,12 @@ function renderCareerPanel() {
       row.style.border = "1px solid rgba(130, 182, 225, 0.16)";
 
       const label = document.createElement("div");
-      label.textContent = mission.label;
+      label.textContent = translateMissionLabel(mission.label);
       label.style.color = "#eef7ff";
       row.appendChild(label);
 
       const meta = document.createElement("div");
-      meta.textContent = `${mission.chainLabel} · ${mission.progress}/${mission.target} · +${mission.xpReward} XP`;
+      meta.textContent = `${translateMissionChainLabel(mission.chainLabel)} · ${mission.progress}/${mission.target} · +${mission.xpReward} XP`;
       meta.style.marginTop = "2px";
       meta.style.color = "#9bc3e2";
       row.appendChild(meta);
@@ -3623,7 +6064,7 @@ function renderCareerPanel() {
   }
 
   const basesHeader = createCareerSectionHeader(
-    "Bases",
+    t("ui.bases"),
     careerState.sections.bases,
     () => {
       careerState.sections.bases = !careerState.sections.bases;
@@ -3643,8 +6084,15 @@ function renderCareerPanel() {
     const summary = document.createElement("div");
     summary.textContent =
       undiscoveredCount > 0
-        ? `Discovered ${discoveredBases.length}/${Object.keys(basesState.items || {}).length} bases · ${undiscoveredCount} still dark`
-        : `Discovered ${discoveredBases.length}/${Object.keys(basesState.items || {}).length} bases`;
+        ? t("ui.discoveredSummaryDark", {
+            found: discoveredBases.length,
+            total: Object.keys(basesState.items || {}).length,
+            dark: undiscoveredCount
+          })
+        : t("ui.discoveredSummary", {
+            found: discoveredBases.length,
+            total: Object.keys(basesState.items || {}).length
+          });
     summary.style.color = "#9bc3e2";
     basesBody.appendChild(summary);
 
@@ -3667,7 +6115,7 @@ function renderCareerPanel() {
       row.style.border = "1px solid rgba(130, 182, 225, 0.16)";
 
       const name = document.createElement("div");
-      name.textContent = formatBaseName(base);
+      name.textContent = formatBaseName(base, t("ui.unknownRelay"));
       name.style.color = base.discovered ? "#eef7ff" : "#90a3b6";
       row.appendChild(name);
 
@@ -3682,7 +6130,16 @@ function renderCareerPanel() {
       if (!base.discovered) {
         flags.push("undiscovered");
       }
-      meta.textContent = flags.length > 0 ? flags.join(" · ") : "discovered";
+      meta.textContent = flags.length > 0
+        ? flags
+            .map((flag) => {
+              if (flag === "home") return t("ui.home").toLowerCase();
+              if (flag === "docked") return t("ui.docked").toLowerCase();
+              if (flag === "undiscovered") return t("ui.undiscovered");
+              return flag;
+            })
+            .join(" · ")
+        : t("ui.discovered");
       meta.style.marginTop = "2px";
       meta.style.color = "#9bc3e2";
       row.appendChild(meta);
@@ -3697,7 +6154,7 @@ function renderCareerPanel() {
         if (base.canSetHome) {
           const homeButton = document.createElement("button");
           homeButton.type = "button";
-          homeButton.textContent = "Set Home";
+          homeButton.textContent = t("ui.setHome");
           stylePartyButton(homeButton);
           homeButton.style.padding = "4px 7px";
           homeButton.style.fontSize = "10px";
@@ -3710,7 +6167,7 @@ function renderCareerPanel() {
         if (base.canTeleport) {
           const teleportButton = document.createElement("button");
           teleportButton.type = "button";
-          teleportButton.textContent = "Teleport";
+          teleportButton.textContent = t("ui.teleport");
           stylePartyButton(teleportButton);
           teleportButton.style.padding = "4px 7px";
           teleportButton.style.fontSize = "10px";
@@ -3748,33 +6205,370 @@ function updateCareerPanel(force = false) {
   flushCareerPanelIfNeeded(force);
 }
 
+function createSettingsSectionHeader(label, expanded, onClick) {
+  return createCareerSectionHeader(label, expanded, onClick);
+}
+
+function getSettingsSectionToggleLabel(sectionId) {
+  if (sectionId === "controls") {
+    return t("ui.controlsSettings");
+  }
+  if (sectionId === "audio") {
+    return t("ui.audioSettings");
+  }
+  if (sectionId === "bindings") {
+    return t("ui.bindingSettings");
+  }
+  return "";
+}
+
+function createSettingsSliderRow(label, valueText, options) {
+  const row = document.createElement("div");
+  row.style.display = "grid";
+  row.style.gap = "4px";
+
+  const header = document.createElement("div");
+  header.style.display = "flex";
+  header.style.alignItems = "center";
+  header.style.justifyContent = "space-between";
+  header.style.gap = "8px";
+
+  const labelNode = document.createElement("div");
+  labelNode.textContent = label;
+  labelNode.style.color = "#eef7ff";
+  header.appendChild(labelNode);
+
+  const valueNode = document.createElement("div");
+  valueNode.textContent = valueText;
+  valueNode.style.color = "#9bc3e2";
+  header.appendChild(valueNode);
+
+  row.appendChild(header);
+
+  const input = document.createElement("input");
+  input.type = "range";
+  input.min = String(options.min);
+  input.max = String(options.max);
+  input.step = String(options.step);
+  input.value = String(options.value);
+  input.style.width = "100%";
+  input.addEventListener("input", (event) => {
+    if (typeof options.onInput === "function") {
+      options.onInput(event, valueNode);
+    }
+  });
+  if (typeof options.onChange === "function") {
+    input.addEventListener("change", (event) => {
+      options.onChange(event, valueNode);
+    });
+  }
+  row.appendChild(input);
+
+  return row;
+}
+
+function renderSettingsPanel() {
+  settingsToggleButton.textContent = settingsState.panelExpanded
+    ? `${t("ui.hide")} ${t("ui.settings")}`
+    : t("ui.settings");
+  settingsPanel.style.display = settingsState.panelExpanded ? "block" : "none";
+  if (!settingsState.panelExpanded) {
+    return;
+  }
+
+  settingsPanel.replaceChildren();
+
+  const headerRow = document.createElement("div");
+  headerRow.style.display = "flex";
+  headerRow.style.alignItems = "center";
+  headerRow.style.justifyContent = "space-between";
+  headerRow.style.gap = "8px";
+
+  const header = document.createElement("div");
+  header.textContent = t("ui.settings");
+  header.style.fontSize = "11px";
+  header.style.letterSpacing = "0.08em";
+  header.style.textTransform = "uppercase";
+  header.style.color = "#9bc3e2";
+
+  const collapseButton = document.createElement("button");
+  collapseButton.type = "button";
+  collapseButton.textContent = t("ui.hide");
+  stylePartyButton(collapseButton);
+  collapseButton.style.padding = "4px 8px";
+  collapseButton.style.fontSize = "10px";
+  collapseButton.addEventListener("click", () => {
+    settingsState.panelExpanded = false;
+    persistSettingsState();
+    updateSettingsPanel();
+  });
+  headerRow.append(header, collapseButton);
+  settingsPanel.appendChild(headerRow);
+
+  const status = document.createElement("div");
+  status.textContent = localizeRuntimeText(settingsState.statusText);
+  status.style.marginTop = "5px";
+  status.style.minHeight = "15px";
+  status.style.color = getSettingsStatusColor();
+  settingsPanel.appendChild(status);
+
+  const controlsHeader = createSettingsSectionHeader(
+    getSettingsSectionToggleLabel("controls"),
+    settingsState.sections.controls,
+    () => {
+      settingsState.sections.controls = !settingsState.sections.controls;
+      persistSettingsState();
+      updateSettingsPanel();
+    }
+  );
+  controlsHeader.style.marginTop = "8px";
+  settingsPanel.appendChild(controlsHeader);
+
+  if (settingsState.sections.controls) {
+    const controlsBody = document.createElement("div");
+    controlsBody.style.marginTop = "6px";
+    controlsBody.style.display = "grid";
+    controlsBody.style.gap = "8px";
+    controlsBody.appendChild(
+      createSettingsSliderRow(
+        t("ui.mouseSensitivity"),
+        `${settingsState.mouseSensitivity.toFixed(2)}x`,
+        {
+          min: MOUSE_SENSITIVITY_MIN,
+          max: MOUSE_SENSITIVITY_MAX,
+          step: 0.01,
+          value: settingsState.mouseSensitivity,
+          onInput: (event, valueNode) => {
+            settingsState.mouseSensitivity = clampMouseSensitivity(
+              event.currentTarget?.value
+            );
+            valueNode.textContent = `${settingsState.mouseSensitivity.toFixed(2)}x`;
+            persistSettingsState();
+          },
+          onChange: () => {
+            setSettingsStatus(
+              `Mouse sensitivity ${settingsState.mouseSensitivity.toFixed(2)}x.`,
+              "success"
+            );
+            updateSettingsPanel();
+          }
+        }
+      )
+    );
+    settingsPanel.appendChild(controlsBody);
+  }
+
+  const audioHeader = createSettingsSectionHeader(
+    getSettingsSectionToggleLabel("audio"),
+    settingsState.sections.audio,
+    () => {
+      settingsState.sections.audio = !settingsState.sections.audio;
+      persistSettingsState();
+      updateSettingsPanel();
+    }
+  );
+  audioHeader.style.marginTop = "8px";
+  settingsPanel.appendChild(audioHeader);
+
+  if (settingsState.sections.audio) {
+    const audioBody = document.createElement("div");
+    audioBody.style.marginTop = "6px";
+    audioBody.style.display = "grid";
+    audioBody.style.gap = "8px";
+    const sliderConfigs = [
+      { id: "music", label: t("ui.music") },
+      { id: "ui", label: t("ui.interface") },
+      { id: "events", label: t("ui.events") }
+    ];
+    for (let i = 0; i < sliderConfigs.length; i += 1) {
+      const config = sliderConfigs[i];
+      audioBody.appendChild(
+        createSettingsSliderRow(
+          config.label,
+          `${Math.round(settingsState.audio[config.id] * 100)}%`,
+          {
+            min: 0,
+            max: 1,
+            step: 0.01,
+            value: settingsState.audio[config.id],
+            onInput: (event, valueNode) => {
+              settingsState.audio[config.id] = clampUnitValue(event.currentTarget?.value, 1);
+              valueNode.textContent = `${Math.round(settingsState.audio[config.id] * 100)}%`;
+              persistSettingsState();
+              applyAudioSettings();
+            },
+            onChange: () => {
+              setSettingsStatus(
+                `${config.id === "music" ? "Music" : config.id === "ui" ? "Interface" : "Events"} ${Math.round(
+                  settingsState.audio[config.id] * 100
+                )}%.`,
+                "success"
+              );
+              updateSettingsPanel();
+            }
+          }
+        )
+      );
+    }
+
+    const resetAudioButton = document.createElement("button");
+    resetAudioButton.type = "button";
+    resetAudioButton.textContent = t("ui.resetDefaultAudio");
+    stylePartyButton(resetAudioButton);
+    resetAudioButton.style.padding = "5px 8px";
+    resetAudioButton.style.fontSize = "10px";
+    resetAudioButton.addEventListener("click", () => {
+      settingsState.audio = { ...DEFAULT_AUDIO_LEVELS };
+      persistSettingsState();
+      applyAudioSettings();
+      setSettingsStatus("Default audio levels restored.", "success");
+      updateSettingsPanel();
+    });
+    audioBody.appendChild(resetAudioButton);
+
+    settingsPanel.appendChild(audioBody);
+  }
+
+  const bindingsHeader = createSettingsSectionHeader(
+    getSettingsSectionToggleLabel("bindings"),
+    settingsState.sections.bindings,
+    () => {
+      settingsState.sections.bindings = !settingsState.sections.bindings;
+      persistSettingsState();
+      updateSettingsPanel();
+    }
+  );
+  bindingsHeader.style.marginTop = "8px";
+  settingsPanel.appendChild(bindingsHeader);
+
+  if (settingsState.sections.bindings) {
+    const bindingsBody = document.createElement("div");
+    bindingsBody.style.marginTop = "6px";
+    bindingsBody.style.display = "grid";
+    bindingsBody.style.gap = "6px";
+
+    for (let i = 0; i < REBINDABLE_ACTIONS.length; i += 1) {
+      const action = REBINDABLE_ACTIONS[i];
+      const row = document.createElement("div");
+      row.style.display = "flex";
+      row.style.alignItems = "center";
+      row.style.justifyContent = "space-between";
+      row.style.gap = "8px";
+      row.style.padding = "5px 6px";
+      row.style.borderRadius = "8px";
+      row.style.background = "rgba(12, 22, 33, 0.56)";
+      row.style.border = "1px solid rgba(130, 182, 225, 0.16)";
+
+      const label = document.createElement("div");
+      label.textContent = getActionLabel(action.id);
+      label.style.color = "#eef7ff";
+
+      const bindButton = document.createElement("button");
+      bindButton.type = "button";
+      bindButton.textContent =
+        settingsState.rebindingAction === action.id
+          ? t("ui.pressKey")
+          : getBindingLabel(action.id);
+      stylePartyButton(bindButton);
+      bindButton.style.padding = "4px 8px";
+      bindButton.style.fontSize = "10px";
+      bindButton.style.minWidth = "90px";
+      if (settingsState.rebindingAction === action.id) {
+        bindButton.style.borderColor = "rgba(158, 226, 255, 0.72)";
+      }
+      bindButton.addEventListener("click", () => {
+        clearMovementInputs();
+        settingsState.rebindingAction =
+          settingsState.rebindingAction === action.id ? null : action.id;
+        setSettingsStatus(
+          settingsState.rebindingAction
+            ? `Press key... ${getActionLabel(action.id, "en")} · Esc`
+            : "Binding capture cancelled.",
+          settingsState.rebindingAction ? "neutral" : "success"
+        );
+        updateSettingsPanel();
+      });
+
+      row.append(label, bindButton);
+      bindingsBody.appendChild(row);
+    }
+
+    const resetButton = document.createElement("button");
+    resetButton.type = "button";
+    resetButton.textContent = t("ui.resetDefaultKeys");
+    stylePartyButton(resetButton);
+    resetButton.style.padding = "5px 8px";
+    resetButton.style.fontSize = "10px";
+    resetButton.addEventListener("click", () => {
+      settingsState.bindings = { ...DEFAULT_KEY_BINDINGS };
+      settingsState.rebindingAction = null;
+      refreshBindingCodeMap();
+      clearMovementInputs();
+      persistSettingsState();
+      setSettingsStatus("Default key layout restored.", "success");
+      updateControlModeUi();
+      updateSettingsPanel();
+    });
+    bindingsBody.appendChild(resetButton);
+
+    settingsPanel.appendChild(bindingsBody);
+  }
+}
+
+function updateSettingsPanel() {
+  renderSettingsPanel();
+}
+
+function handleSettingsRebind(event) {
+  if (!settingsState.rebindingAction) {
+    return false;
+  }
+  event.preventDefault();
+  if (event.code === "Escape") {
+    settingsState.rebindingAction = null;
+    setSettingsStatus("Binding capture cancelled.", "neutral");
+    updateSettingsPanel();
+    return true;
+  }
+  swapBindingAssignment(settingsState.rebindingAction, event.code);
+  settingsState.rebindingAction = null;
+  clearMovementInputs();
+  persistSettingsState();
+  updateControlModeUi();
+  setSettingsStatus(`Bound ${formatBindingCode(event.code)}.`, "success");
+  updateSettingsPanel();
+  return true;
+}
+
 function updatePartyPanel() {
-  const codeText = flightState.partyCode || "none";
+  const codeText = flightState.partyCode || t("ui.none");
   const roleText =
     flightState.partyRole === "leader"
-      ? "leader"
+      ? t("ui.leader")
       : flightState.partyRole === "member"
-        ? `member of ${flightState.partyLeaderId || "party"}`
-        : "solo";
-  partyCodeLabel.textContent = `Party code: ${codeText}  Role: ${roleText}`;
+        ? t("ui.memberOf", { leader: flightState.partyLeaderId || t("ui.crew").toLowerCase() })
+        : t("ui.solo");
+  partyCodeLabel.textContent = `${t("ui.partyCode")}: ${codeText}  ${t("ui.role")}: ${roleText}`;
 
   const roomLabel =
     flightState.roomKind === "private"
-      ? `Private ${flightState.roomCode || flightState.roomId || "room"}`
-      : "Public world";
+      ? t("ui.privateRoom", {
+          code: flightState.roomCode || flightState.roomId || t("ui.room").toLowerCase()
+        })
+      : t("ui.publicWorld");
   const roomExtra =
     flightState.roomKind === "private" && flightState.roomOwnerId
-      ? ` host ${flightState.roomOwnerId}`
+      ? ` ${t("ui.host", { owner: flightState.roomOwnerId })}`
       : "";
   roomSummaryLabel.textContent = `${roomLabel}${roomExtra}`;
 
   const inGameVisible = !flightState.preflightVisible && flightState.serverConnected;
   partyToggleButton.style.display = inGameVisible ? "block" : "none";
   partyToggleButton.textContent = flightState.partyPanelExpanded
-    ? "Hide Crew"
+    ? `${t("ui.hide")} ${t("ui.crew")}`
     : flightState.roomKind === "private"
-      ? `Crew · ${flightState.roomCode || "private"}`
-      : "Crew";
+      ? `${t("ui.crew")} · ${flightState.roomCode || t("ui.private").toLowerCase()}`
+      : t("ui.crew");
   partyPanel.style.display =
     inGameVisible && flightState.partyPanelExpanded ? "block" : "none";
 
@@ -3785,7 +6579,7 @@ function updatePartyPanel() {
   } else {
     partyStatus.style.color = "#9bc3e2";
   }
-  partyStatus.textContent = flightState.partyStatusText;
+  partyStatus.textContent = localizeRuntimeText(flightState.partyStatusText);
 
   if (flightState.roomStatusTone === "error") {
     roomStatus.style.color = "#ffb6b6";
@@ -3794,12 +6588,15 @@ function updatePartyPanel() {
   } else {
     roomStatus.style.color = "#9bc3e2";
   }
-  roomStatus.textContent = flightState.roomStatusText;
+  roomStatus.textContent = localizeRuntimeText(flightState.roomStatusText);
 
   const partyControlsEnabled = flightState.serverConnected;
   createPartyButton.disabled = !partyControlsEnabled;
   joinPartyButton.disabled = !partyControlsEnabled;
   joinPartyInput.disabled = !partyControlsEnabled;
+  const canCopyPartyCode =
+    typeof flightState.partyCode === "string" && flightState.partyCode.length > 0;
+  copyPartyButton.disabled = !canCopyPartyCode;
   createRoomButton.disabled = !partyControlsEnabled;
   joinRoomButton.disabled = !partyControlsEnabled;
   joinRoomInput.disabled = !partyControlsEnabled;
@@ -3812,6 +6609,7 @@ function updatePartyPanel() {
   createPartyButton.style.opacity = partyControlsEnabled ? "1" : "0.55";
   joinPartyButton.style.opacity = partyControlsEnabled ? "1" : "0.55";
   joinPartyInput.style.opacity = partyControlsEnabled ? "1" : "0.65";
+  copyPartyButton.style.opacity = canCopyPartyCode ? "1" : "0.55";
   createRoomButton.style.opacity = partyControlsEnabled ? "1" : "0.55";
   joinRoomButton.style.opacity = partyControlsEnabled ? "1" : "0.55";
   joinRoomInput.style.opacity = partyControlsEnabled ? "1" : "0.65";
@@ -3819,12 +6617,17 @@ function updatePartyPanel() {
   copyRoomButton.style.opacity = canCopyRoomCode ? "1" : "0.55";
   createPartyButton.style.cursor = partyControlsEnabled ? "pointer" : "not-allowed";
   joinPartyButton.style.cursor = partyControlsEnabled ? "pointer" : "not-allowed";
+  copyPartyButton.style.cursor = canCopyPartyCode ? "pointer" : "not-allowed";
   createRoomButton.style.cursor = partyControlsEnabled ? "pointer" : "not-allowed";
   joinRoomButton.style.cursor = partyControlsEnabled ? "pointer" : "not-allowed";
   publicRoomButton.style.cursor = partyControlsEnabled ? "pointer" : "not-allowed";
   copyRoomButton.style.cursor = canCopyRoomCode ? "pointer" : "not-allowed";
-  joinPartyInput.placeholder = partyControlsEnabled ? "Party code" : "Server offline";
-  joinRoomInput.placeholder = partyControlsEnabled ? "Room code" : "Server offline";
+  joinPartyInput.placeholder = partyControlsEnabled
+    ? t("ui.partyCodePlaceholder")
+    : t("ui.serverOffline");
+  joinRoomInput.placeholder = partyControlsEnabled
+    ? t("ui.roomCodePlaceholder")
+    : t("ui.serverOffline");
   hangarButton.disabled = !flightState.serverConnected;
   hangarButton.style.opacity = flightState.serverConnected ? "1" : "0.55";
   hangarButton.style.cursor = flightState.serverConnected ? "pointer" : "not-allowed";
@@ -4155,8 +6958,8 @@ function updateHud() {
   hudPanel.style.display =
     !flightState.preflightVisible && flightState.serverConnected ? "block" : "none";
   const serverStatus = flightState.serverConnected
-    ? "connected"
-    : "disconnected";
+    ? t("ui.connected")
+    : t("ui.disconnected");
   const magnetEffect = getEffect(flightState.activeEffects, "magnet");
   const pickupRadius =
     Number(magnetEffect?.data?.pickupRadius) ||
@@ -4169,10 +6972,12 @@ function updateHud() {
     `SPD ${serverVelocity.length().toFixed(1)} · ${hullText} · ${shieldText} · C ${flightState.cargo} · S ${flightState.score} · ${serverStatus}`
   ];
   if (magnetEffect || pickupRadius > BONUS_PICKUP_RADIUS) {
-    lines.push(`PICKUP ${pickupRadius.toFixed(1)}u`);
+    lines.push(t("ui.pickup", { radius: pickupRadius.toFixed(1) }));
   }
   if (flightState.respawnMs > 0) {
-    lines.push(`RESPAWN SAFE ${Math.ceil(flightState.respawnMs / 1000)}s`);
+    lines.push(
+      t("ui.respawnSafe", { seconds: Math.ceil(flightState.respawnMs / 1000) })
+    );
   }
   hudPanel.textContent = lines.join("\n");
 
@@ -4181,8 +6986,8 @@ function updateHud() {
     const effect = flightState.activeEffects[i];
     const effectLabel =
       effect.type === "shield" && flightState.shieldCharges > 0
-        ? `Shield x${flightState.shieldCharges}`
-        : EFFECT_TYPE_LABEL[effect.type] || effect.type;
+        ? `${translateEffectLabel("shield")} x${flightState.shieldCharges}`
+        : translateEffectLabel(effect.type);
     statusRows.push({
       label: effectLabel,
       remainingMs: effect.remainingMs,
@@ -4192,7 +6997,7 @@ function updateHud() {
   }
   if (flightState.cometActive) {
     statusRows.push({
-      label: "Comet",
+      label: currentLanguage === "ru" ? "Комета" : currentLanguage === "es" ? "Cometa" : "Comet",
       remainingMs: flightState.cometRemainingMs,
       totalMs: flightState.cometDurationMs || COMET_EVENT_ACTIVE_MS,
       color: EVENT_BAR_COLORS.comet
@@ -4200,7 +7005,7 @@ function updateHud() {
   }
   if (flightState.anomalyActive) {
     statusRows.push({
-      label: "Anomaly",
+      label: currentLanguage === "ru" ? "Аномалия" : currentLanguage === "es" ? "Anomalía" : "Anomaly",
       remainingMs: flightState.anomalyTtlMs,
       totalMs: flightState.anomalyDurationMs || ANOMALY_LIFETIME_MS,
       color: EVENT_BAR_COLORS.anomaly
@@ -4221,12 +7026,12 @@ function updatePlayersPanel() {
     return;
   }
 
-  const lines = [`Pilots ${sortedIds.length}`];
+  const lines = [t("ui.pilotsCount", { count: sortedIds.length })];
   for (let i = 0; i < sortedIds.length; i += 1) {
     const id = sortedIds[i];
     const stats = playerStatsById.get(id);
-    const youLabel = stats.isYou ? "you" : stats.isPartyMember ? "party" : "";
-    const shipLabel = SHIP_OPTION_MAP[stats.shipId]?.label || stats.shipId;
+    const youLabel = stats.isYou ? t("ui.you") : stats.isPartyMember ? t("ui.party") : "";
+    const shipLabel = getShipLabel(stats.shipId);
     lines.push(
       `L${stats.level} ${stats.name} · ${shipLabel}${youLabel ? ` · ${youLabel}` : ""}`
     );
@@ -4291,7 +7096,7 @@ function updateHomeMarker() {
     careerState.bases.items?.[careerState.profile.homeBaseId] ||
     careerState.bases.items?.[STARTER_BASE_ID] ||
     null;
-  homeLabel.textContent = `${formatBaseName(homeBase, "HOME")} ${Math.round(distance)}u`;
+  homeLabel.textContent = `${formatBaseName(homeBase, t("ui.home").toUpperCase())} ${Math.round(distance)}u`;
   homeMarker.style.display = "block";
 }
 
@@ -4521,6 +7326,7 @@ function updateServerStatus(connected) {
 
 let socket;
 let lastFireSentAt = 0;
+let inputStreamAccumulatorMs = 0;
 
 function sendInputState() {
   if (!socket || socket.readyState !== WebSocket.OPEN) {
@@ -4549,6 +7355,28 @@ function sendInputState() {
   );
 }
 
+function shouldStreamInputs() {
+  return Boolean(
+    socket &&
+      socket.readyState === WebSocket.OPEN &&
+      authState.authenticated &&
+      !flightState.preflightVisible
+  );
+}
+
+function updateInputStreaming(dt) {
+  if (!shouldStreamInputs()) {
+    inputStreamAccumulatorMs = 0;
+    return;
+  }
+
+  inputStreamAccumulatorMs += Math.max(0, dt) * 1000;
+  while (inputStreamAccumulatorMs >= INPUT_STREAM_INTERVAL_MS) {
+    inputStreamAccumulatorMs -= INPUT_STREAM_INTERVAL_MS;
+    sendInputState();
+  }
+}
+
 function sendFire() {
   if (!socket || socket.readyState !== WebSocket.OPEN || flightState.preflightVisible) {
     return;
@@ -4564,39 +7392,6 @@ function sendFire() {
     }
   });
   socket.send(JSON.stringify({ type: "fire" }));
-}
-
-function profileSignature(profile) {
-  return `${normalizeProfileId(profile?.profileId) || "new"}::${sanitizeProfileName(
-    profile?.name,
-    "Pilot"
-  )}::${normalizeShipId(profile?.shipId)}`;
-}
-
-function sendProfileState(force = false) {
-  localProfile.name = sanitizeProfileName(localProfile.name, "Pilot");
-  localProfile.shipId = normalizeShipId(localProfile.shipId);
-  persistProfile(localProfile);
-
-  const signature = profileSignature(localProfile);
-  if (!force && signature === lastSentProfileSignature) {
-    return;
-  }
-  if (!socket || socket.readyState !== WebSocket.OPEN) {
-    return;
-  }
-
-  lastSentProfileSignature = signature;
-  socket.send(
-    JSON.stringify({
-      type: "set_profile",
-      profile: {
-        profileId: normalizeProfileId(localProfile.profileId),
-        name: localProfile.name,
-        shipId: localProfile.shipId
-      }
-    })
-  );
 }
 
 function syncLocalProfileFromSnapshot(playerState, profileState = null) {
@@ -4642,13 +7437,21 @@ function applyPreflightSelection() {
 function launchSession() {
   applyPreflightSelection();
   pendingDisconnectMessage = "Ready to enter the sector.";
-  launchStatus.textContent = "Connecting to sector...";
-  launchStatus.style.color = "#9bc3e2";
-  launchButton.disabled = true;
-  launchButton.style.opacity = "0.6";
-  launchButton.style.cursor = "progress";
+  const validation = buildAuthRequestPayload(false);
+  if (!validation.ok) {
+    setLaunchStatus(validation.message, validation.tone || "error");
+    setLaunchBusy(false);
+    return;
+  }
+  authState.launchRequested = true;
+  setLaunchStatus("Connecting to sector...", "neutral");
+  setLaunchBusy(true);
   clearMovementInputs();
   allowAutoReconnect = true;
+  if (socket && socket.readyState === WebSocket.OPEN) {
+    sendAuthRequest(false);
+    return;
+  }
   connectToServer();
 }
 
@@ -5780,6 +8583,8 @@ function resetLocalPredictionState(resetSequence = false) {
   authoritativeState.initialized = false;
   predictedState.initialized = false;
   reconciledState.initialized = false;
+  controlState.localVisualInitialized = false;
+  controlState.cameraOrientationInitialized = false;
   authoritativeState.lastInputSeq = 0;
   authoritativeState.lastInputClientTimeMs = 0;
   predictedState.lastInputSeq = 0;
@@ -5787,6 +8592,7 @@ function resetLocalPredictionState(resetSequence = false) {
   reconciledState.lastInputSeq = 0;
   reconciledState.lastInputClientTimeMs = 0;
   clearPendingInputs();
+  inputStreamAccumulatorMs = 0;
   if (resetSequence) {
     nextInputSequence = 0;
   }
@@ -5819,6 +8625,45 @@ function replayPendingInputsFrom(state, startClientTimeMs, baseKeys, endClientTi
   state.initialized = true;
 }
 
+function syncLocalShipVisual(hard = false, dt = 0) {
+  if (!predictedState.initialized) {
+    return;
+  }
+
+  const referencePosition = controlState.localVisualInitialized ? localRenderPosition : ship.position;
+  const referenceQuaternion = controlState.localVisualInitialized
+    ? localRenderQuaternion
+    : ship.quaternion;
+  const positionError = referencePosition.distanceTo(predictedState.pos);
+  const rotationError = getQuaternionAngleDelta(referenceQuaternion, predictedState.quat);
+  const dynamicSnapDistance = Math.max(
+    LOCAL_RENDER_SNAP_DISTANCE,
+    predictedState.vel.length() * 0.14
+  );
+
+  if (
+    hard ||
+    !controlState.localVisualInitialized ||
+    positionError >= dynamicSnapDistance ||
+    rotationError >= LOCAL_RENDER_SNAP_ANGLE
+  ) {
+    localRenderPosition.copy(predictedState.pos);
+    localRenderQuaternion.copy(predictedState.quat);
+    ship.position.copy(localRenderPosition);
+    ship.quaternion.copy(localRenderQuaternion);
+    controlState.localVisualInitialized = true;
+    return;
+  }
+
+  const posAlpha = 1 - Math.exp(-LOCAL_RENDER_POSITION_DAMPING * dt);
+  const rotAlpha = 1 - Math.exp(-LOCAL_RENDER_ROTATION_DAMPING * dt);
+  localRenderPosition.lerp(predictedState.pos, posAlpha);
+  localRenderQuaternion.slerp(predictedState.quat, rotAlpha);
+  localRenderQuaternion.normalize();
+  ship.position.copy(localRenderPosition);
+  ship.quaternion.copy(localRenderQuaternion);
+}
+
 function reconcileLocalPrediction(authoritativeSnapshot) {
   const nowMs = performance.now();
   copyMovementState(authoritativeState, authoritativeSnapshot);
@@ -5833,8 +8678,7 @@ function reconcileLocalPrediction(authoritativeSnapshot) {
 
   if (!predictedState.initialized) {
     copyMovementState(predictedState, reconciledState);
-    ship.position.copy(predictedState.pos);
-    ship.quaternion.copy(predictedState.quat);
+    syncLocalShipVisual(true);
     serverVelocity.copy(predictedState.vel);
     return;
   }
@@ -5850,9 +8694,19 @@ function reconcileLocalPrediction(authoritativeSnapshot) {
     rotationError >= LOCAL_RECONCILE_SNAP_ANGLE
   ) {
     copyMovementState(predictedState, reconciledState);
-    ship.position.copy(predictedState.pos);
-    ship.quaternion.copy(predictedState.quat);
+    syncLocalShipVisual(true);
     serverVelocity.copy(predictedState.vel);
+    return;
+  }
+
+  if (
+    positionError <= LOCAL_RECONCILE_POSITION_DEADZONE &&
+    rotationError <= LOCAL_RECONCILE_ROTATION_DEADZONE
+  ) {
+    predictedState.lastInputSeq = reconciledState.lastInputSeq;
+    predictedState.lastInputClientTimeMs = reconciledState.lastInputClientTimeMs;
+    predictedState.keys = cloneInputState(reconciledState.keys);
+    predictedState.initialized = true;
     return;
   }
 
@@ -5896,8 +8750,6 @@ function advanceLocalPrediction(dt) {
   }
   simulateMovementState(predictedState, inputKeys, dt);
   predictedState.keys = cloneInputState(inputKeys);
-  ship.position.copy(predictedState.pos);
-  ship.quaternion.copy(predictedState.quat);
   serverVelocity.copy(predictedState.vel);
 }
 
@@ -5949,28 +8801,47 @@ function applyRemotePlayersInterpolation(nowMs, dt) {
 }
 
 function recomputeInputState() {
+  const nextMouseYaw =
+    controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE
+      ? THREE.MathUtils.clamp(Number(mouseLookState.normalizedX) || 0, -1, 1)
+      : 0;
+  const nextMousePitch =
+    controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE
+      ? THREE.MathUtils.clamp(Number(mouseLookState.normalizedY) || 0, -1, 1)
+      : 0;
   const next = {
-    w: physicalPressed.KeyW,
-    s: physicalPressed.KeyS,
-    a: physicalPressed.KeyA,
-    d: physicalPressed.KeyD,
-    q: physicalPressed.KeyQ,
-    e: physicalPressed.KeyE,
-    up: physicalPressed.ArrowUp,
-    down: physicalPressed.ArrowDown,
-    shift: physicalPressed.ShiftLeft || physicalPressed.ShiftRight,
-    space: physicalPressed.Space
+    w: physicalPressed.thrustForward,
+    s: physicalPressed.thrustBackward,
+    a: physicalPressed.yawLeft,
+    d: physicalPressed.yawRight,
+    q: physicalPressed.rollLeft,
+    e: physicalPressed.rollRight,
+    up: physicalPressed.pitchUp,
+    down: physicalPressed.pitchDown,
+    lookYaw: nextMouseYaw,
+    lookPitch: nextMousePitch,
+    shift: physicalPressed.afterburner,
+    space: physicalPressed.brake
   };
 
   let changed = false;
   const inputFields = Object.keys(inputKeys);
   for (let i = 0; i < inputFields.length; i += 1) {
     const field = inputFields[i];
-    if (inputKeys[field] === next[field]) {
+    const currentValue = inputKeys[field];
+    const nextValue = next[field];
+    if (
+      typeof currentValue === "number" ||
+      typeof nextValue === "number"
+    ) {
+      if (Math.abs((Number(currentValue) || 0) - (Number(nextValue) || 0)) < 0.0005) {
+        continue;
+      }
+    } else if (currentValue === nextValue) {
       continue;
     }
 
-    inputKeys[field] = next[field];
+    inputKeys[field] = nextValue;
     changed = true;
   }
 
@@ -6030,12 +8901,12 @@ function connectToServer() {
       currentBaseId: STARTER_BASE_ID,
       items: {}
     };
+    authState.authenticated = false;
     setCareerStatus("Syncing profile...", "neutral");
-    hidePreflight();
-    dismissControlsHintLater();
+    setLaunchStatus("Connected. Authenticating...", "neutral");
+    setLaunchBusy(true);
     updatePartyPanel();
     updateCareerPanel();
-    sendInputState();
   });
 
   socket.addEventListener("message", (event) => {
@@ -6056,15 +8927,78 @@ function connectToServer() {
           ? "Private room active."
           : "Public world active.";
       flightState.roomStatusTone = "neutral";
-      if (
-        message.profile &&
-        typeof message.profile === "object" &&
-        localProfile.name === "Pilot" &&
-        localProfile.shipId === DEFAULT_SHIP_ID
-      ) {
-        syncLocalProfileFromSnapshot(message.profile, message.profile);
+      sendAuthRequest(!flightState.preflightVisible);
+      updatePartyPanel();
+      updateCareerPanel();
+      return;
+    }
+
+    if (message.type === "auth_state") {
+      const success = message.authenticated === true;
+      if (!success) {
+        if (
+          message.code === "session_expired" ||
+          message.code === "session_revoked" ||
+          message.code === "signed_out"
+        ) {
+          clearAuthSession();
+          clearAuthPasswordFields();
+          setAuthMode("login");
+        }
+        authState.authenticated = false;
+        authState.launchRequested = false;
+        setLaunchBusy(false);
+        setLaunchStatus(
+          typeof message.message === "string" && message.message.length > 0
+            ? message.message
+            : "Authentication failed.",
+          "error"
+        );
+        if (!flightState.preflightVisible) {
+          allowAutoReconnect = false;
+          showPreflight(
+            typeof message.message === "string" && message.message.length > 0
+              ? message.message
+              : "Sign in before entering the sector."
+          );
+        }
+        return;
       }
-      sendProfileState(true);
+
+      authState.authenticated = true;
+      authState.launchRequested = false;
+      authState.accountUsername =
+        typeof message.username === "string" && message.username.length > 0
+          ? message.username
+          : authState.accountUsername;
+      authState.username = authState.accountUsername || authState.username;
+      if (typeof message.sessionToken === "string" && message.sessionToken.length > 0) {
+        authState.sessionToken = message.sessionToken;
+      }
+      persistAuthState();
+      clearAuthPasswordFields();
+      signOutButton.style.display = authState.sessionToken ? "inline-flex" : "none";
+      if (message.profile && typeof message.profile === "object") {
+        syncProfileSnapshot(message.profile, message.message || null, "success");
+      } else {
+        setCareerStatus(
+          typeof message.message === "string" && message.message.length > 0
+            ? message.message
+            : "Authenticated.",
+          "success"
+        );
+      }
+      setLaunchStatus(
+        typeof message.message === "string" && message.message.length > 0
+          ? message.message
+          : "Authentication complete.",
+        "success"
+      );
+      setLaunchBusy(false);
+      updateAuthPanel();
+      hidePreflight();
+      dismissControlsHintLater();
+      sendInputState();
       updatePartyPanel();
       updateCareerPanel();
       return;
@@ -6278,10 +9212,11 @@ function connectToServer() {
 
   socket.addEventListener("close", () => {
     updateServerStatus(false);
-    lastSentProfileSignature = "";
     audioState.profileSfxReady = false;
     audioState.baseSfxReady = false;
     audioState.worldSfxReady = false;
+    authState.authenticated = false;
+    updateAuthPanel();
     socket = null;
     resetLocalPredictionState(true);
     clearRemotePlayers();
@@ -6338,10 +9273,11 @@ function connectToServer() {
 
   socket.addEventListener("error", () => {
     updateServerStatus(false);
-    lastSentProfileSignature = "";
     audioState.profileSfxReady = false;
     audioState.baseSfxReady = false;
     audioState.worldSfxReady = false;
+    authState.authenticated = false;
+    updateAuthPanel();
     if (flightState.preflightVisible) {
       allowAutoReconnect = false;
     }
@@ -6349,8 +9285,7 @@ function connectToServer() {
     flightState.partyStatusTone = "error";
     flightState.roomStatusText = "Room services unavailable.";
     flightState.roomStatusTone = "error";
-    launchStatus.textContent = "Connection failed. Check server and launch again.";
-    launchStatus.style.color = "#ffb6b6";
+    setLaunchStatus("Connection failed. Check server and launch again.", "error");
     setCareerStatus("Profile services unavailable.", "error");
     updatePartyPanel();
     updateCareerPanel();
@@ -6359,9 +9294,22 @@ function connectToServer() {
 
 function isTextInputFocused() {
   const activeElement = document.activeElement;
+  if (
+    activeElement instanceof HTMLInputElement ||
+    activeElement instanceof HTMLSelectElement ||
+    activeElement instanceof HTMLTextAreaElement
+  ) {
+    return true;
+  }
+  if (activeElement instanceof HTMLElement && activeElement.isContentEditable) {
+    return true;
+  }
   return (
     activeElement === joinPartyInput ||
     activeElement === joinRoomInput ||
+    activeElement === accountUsernameInput ||
+    activeElement === accountPasswordInput ||
+    activeElement === accountConfirmInput ||
     activeElement === profileNameInput ||
     activeElement === profileShipSelect
   );
@@ -6488,6 +9436,28 @@ async function copyRoomCode() {
   updatePartyPanel();
 }
 
+async function copyPartyCode() {
+  const partyCode =
+    typeof flightState.partyCode === "string" && flightState.partyCode.length > 0
+      ? flightState.partyCode
+      : "";
+  if (!partyCode) {
+    flightState.partyStatusText = "No party code to copy.";
+    flightState.partyStatusTone = "error";
+    updatePartyPanel();
+    return;
+  }
+
+  const copied = await copyTextToClipboard(partyCode);
+  flightState.partyStatusText = copied
+    ? `Copied party code ${partyCode}.`
+    : `Could not copy party code ${partyCode}.`;
+  flightState.partyStatusTone = copied ? "success" : "error";
+  playFeedbackSound(copied ? "confirm" : "error");
+  flightState.partyPanelExpanded = true;
+  updatePartyPanel();
+}
+
 window.addEventListener(
   "pointerdown",
   () => {
@@ -6522,6 +9492,9 @@ document.addEventListener("click", (event) => {
 
 document.addEventListener("visibilitychange", () => {
   setAudioHidden(document.hidden);
+  if (document.hidden) {
+    clearMovementInputs();
+  }
 });
 
 createPartyButton.addEventListener("click", () => {
@@ -6546,6 +9519,10 @@ publicRoomButton.addEventListener("click", () => {
 
 copyRoomButton.addEventListener("click", () => {
   void copyRoomCode();
+});
+
+copyPartyButton.addEventListener("click", () => {
+  void copyPartyCode();
 });
 
 careerPanel.addEventListener("pointerdown", () => {
@@ -6586,6 +9563,115 @@ joinPartyInput.addEventListener("focus", () => {
 
 joinRoomInput.addEventListener("focus", () => {
   clearMovementInputs();
+});
+
+resumeModeButton.addEventListener("click", () => {
+  setAuthMode("resume");
+  setLaunchStatus(
+    authState.sessionToken
+      ? `Ready to resume ${authState.username}.`
+      : "Saved session not available.",
+    authState.sessionToken ? "neutral" : "error"
+  );
+});
+
+loginModeButton.addEventListener("click", () => {
+  setAuthMode("login");
+  setLaunchStatus("Enter account password to sign in.", "neutral");
+});
+
+resetModeButton.addEventListener("click", () => {
+  setAuthMode("reset");
+  setLaunchStatus("Choose a new password for this account.", "neutral");
+});
+
+registerModeButton.addEventListener("click", () => {
+  setAuthMode("register");
+  setLaunchStatus("Create a persistent account for this pilot.", "neutral");
+});
+
+signOutButton.addEventListener("click", () => {
+  forgetSavedAccount();
+});
+
+togglePasswordVisibilityButton.addEventListener("click", () => {
+  const nextVisible = accountPasswordInput.type !== "text";
+  setPasswordVisibility(nextVisible);
+});
+
+accountUsernameInput.addEventListener("focus", () => {
+  handleAuthFieldFocus();
+});
+
+accountUsernameInput.addEventListener("input", () => {
+  handleAccountTypingSound();
+  accountUsernameInput.value = sanitizeAccountUsernameDraft(accountUsernameInput.value);
+  authState.username = accountUsernameInput.value;
+  if (authState.mode === "resume" && authState.username !== preferredAuth.username) {
+    setAuthMode("login");
+  }
+  persistAuthState();
+});
+
+accountUsernameInput.addEventListener("keydown", (event) => {
+  event.stopPropagation();
+  if (event.key === "Enter") {
+    event.preventDefault();
+    launchSession();
+  }
+});
+
+accountPasswordInput.addEventListener("focus", () => {
+  handleAuthFieldFocus();
+});
+
+accountPasswordInput.addEventListener("input", () => {
+  handleAccountTypingSound();
+});
+
+accountPasswordInput.addEventListener("keydown", (event) => {
+  event.stopPropagation();
+  if (event.key === "Enter") {
+    event.preventDefault();
+    launchSession();
+  }
+});
+
+accountConfirmInput.addEventListener("focus", () => {
+  handleAuthFieldFocus();
+});
+
+accountConfirmInput.addEventListener("input", () => {
+  handleAccountTypingSound();
+});
+
+accountConfirmInput.addEventListener("keydown", (event) => {
+  event.stopPropagation();
+  if (event.key === "Enter") {
+    event.preventDefault();
+    launchSession();
+  }
+});
+
+generatePasswordButton.addEventListener("click", () => {
+  const generated = generateStrongPassword();
+  accountPasswordInput.value = generated;
+  accountConfirmInput.value = generated;
+  setAuthMode(authState.mode === "reset" ? "reset" : "register");
+  accountHint.textContent = localizeRuntimeText(
+    "Generated a strong password. Store it safely before launch."
+  );
+  setLaunchStatus("Strong password generated and ready to use.", "success");
+  void ensureAudioUnlocked().then((ready) => {
+    if (ready) {
+      playUiSound("confirm");
+    }
+  });
+  void copyTextToClipboard(generated).then((copied) => {
+    if (copied) {
+      setLaunchStatus("Strong password generated and copied to clipboard.", "success");
+    }
+  });
 });
 
 joinPartyInput.addEventListener("keydown", (event) => {
@@ -6685,47 +9771,135 @@ partyCollapseButton.addEventListener("click", () => {
   updatePartyPanel();
 });
 
+settingsToggleButton.addEventListener("click", () => {
+  if (
+    document.pointerLockElement === renderer.domElement &&
+    typeof document.exitPointerLock === "function"
+  ) {
+    document.exitPointerLock();
+  }
+  settingsState.panelExpanded = !settingsState.panelExpanded;
+  settingsState.rebindingAction = null;
+  persistSettingsState();
+  updateSettingsPanel();
+});
+
+languageToggleButton.addEventListener("click", () => {
+  languageState.panelExpanded = !languageState.panelExpanded;
+  updateLanguageUi();
+});
+
+document.addEventListener("pointerdown", (event) => {
+  if (isInteractiveUiTarget(event.target)) {
+    clearMovementInputs();
+  }
+  if (!languageState.panelExpanded) {
+    return;
+  }
+  const target = event.target;
+  if (!(target instanceof Element)) {
+    return;
+  }
+  if (target === languageToggleButton || languageToggleButton.contains(target)) {
+    return;
+  }
+  if (target === languagePanel || languagePanel.contains(target)) {
+    return;
+  }
+  languageState.panelExpanded = false;
+  updateLanguageUi();
+});
+
+controlModeButton.addEventListener("click", () => {
+  setFlightControlMode(
+    controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE
+      ? FLIGHT_CONTROL_MODE_KEYS
+      : FLIGHT_CONTROL_MODE_MOUSE
+  );
+});
+
 updatePartyPanel();
 updateCareerPanel();
+updateSettingsPanel();
+updateControlModeUi();
+updateLocalizedUi();
 
 window.addEventListener("keydown", (event) => {
+  if (handleSettingsRebind(event)) {
+    return;
+  }
+  if (event.metaKey || event.ctrlKey) {
+    clearMovementInputs();
+    return;
+  }
   if (isTextInputFocused()) {
     return;
   }
-  if (event.code === "KeyF") {
+  const boundAction = settingsState.bindingCodeMap[event.code] || null;
+  if (boundAction === "toggleFlightMode") {
+    event.preventDefault();
+    setFlightControlMode(
+      controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE
+        ? FLIGHT_CONTROL_MODE_KEYS
+        : FLIGHT_CONTROL_MODE_MOUSE
+    );
+    return;
+  }
+  if (event.code === "Escape" && controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE) {
+    event.preventDefault();
+    if (
+      document.pointerLockElement === renderer.domElement &&
+      typeof document.exitPointerLock === "function"
+    ) {
+      document.exitPointerLock();
+    }
+    setFlightControlMode(FLIGHT_CONTROL_MODE_KEYS);
+    setLaunchStatus("Mouse flight released. Keyboard flight active.", "neutral");
+    return;
+  }
+  if (boundAction === "fire") {
     event.preventDefault();
     sendFire();
     return;
   }
-  if (!Object.prototype.hasOwnProperty.call(physicalPressed, event.code)) {
+  if (!boundAction || !Object.prototype.hasOwnProperty.call(physicalPressed, boundAction)) {
     return;
   }
 
   event.preventDefault();
-  if (physicalPressed[event.code] === true) {
+  if (physicalPressed[boundAction] === true) {
     return;
   }
 
-  physicalPressed[event.code] = true;
+  physicalPressed[boundAction] = true;
   if (recomputeInputState()) {
     sendInputState();
   }
 });
 
 window.addEventListener("keyup", (event) => {
+  if (event.key === "Meta" || event.key === "Control") {
+    clearMovementInputs();
+    return;
+  }
+  if (settingsState.rebindingAction) {
+    event.preventDefault();
+    return;
+  }
   if (isTextInputFocused()) {
     return;
   }
-  if (!Object.prototype.hasOwnProperty.call(physicalPressed, event.code)) {
+  const boundAction = settingsState.bindingCodeMap[event.code] || null;
+  if (!boundAction || !Object.prototype.hasOwnProperty.call(physicalPressed, boundAction)) {
     return;
   }
 
   event.preventDefault();
-  if (physicalPressed[event.code] === false) {
+  if (physicalPressed[boundAction] === false) {
     return;
   }
 
-  physicalPressed[event.code] = false;
+  physicalPressed[boundAction] = false;
   if (recomputeInputState()) {
     sendInputState();
   }
@@ -6733,13 +9907,13 @@ window.addEventListener("keyup", (event) => {
 
 window.addEventListener("blur", () => {
   let changed = false;
-  for (let i = 0; i < controlKeyCodes.length; i += 1) {
-    const code = controlKeyCodes[i];
-    if (physicalPressed[code] === false) {
+  for (let i = 0; i < controlKeyActions.length; i += 1) {
+    const actionId = controlKeyActions[i];
+    if (physicalPressed[actionId] === false) {
       continue;
     }
 
-    physicalPressed[code] = false;
+    physicalPressed[actionId] = false;
     changed = true;
   }
 
@@ -6752,7 +9926,60 @@ renderer.domElement.addEventListener("pointerdown", (event) => {
   if (event.button !== 0 || flightState.preflightVisible) {
     return;
   }
+  if (controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE) {
+    if (!mouseLookState.pointerLocked) {
+      requestMouseFlightPointerLock();
+      applyMouseFlightPointer(event.clientX, event.clientY);
+      return;
+    }
+    applyMouseFlightDelta(event.movementX || 0, event.movementY || 0);
+  }
   sendFire();
+});
+
+renderer.domElement.addEventListener("pointermove", (event) => {
+  if (controlState.flightMode !== FLIGHT_CONTROL_MODE_MOUSE) {
+    return;
+  }
+  if (mouseLookState.pointerLocked) {
+    applyMouseFlightDelta(event.movementX || 0, event.movementY || 0);
+    return;
+  }
+  applyMouseFlightPointer(event.clientX, event.clientY);
+});
+
+renderer.domElement.addEventListener("pointerleave", () => {
+  if (
+    controlState.flightMode !== FLIGHT_CONTROL_MODE_MOUSE ||
+    mouseLookState.pointerLocked
+  ) {
+    return;
+  }
+  clearMouseFlightState();
+  if (recomputeInputState()) {
+    inputStreamAccumulatorMs = INPUT_STREAM_INTERVAL_MS;
+  }
+});
+
+document.addEventListener("pointerlockchange", () => {
+  const locked = document.pointerLockElement === renderer.domElement;
+  mouseLookState.pointerLocked = locked;
+  if (!locked) {
+    clearMouseFlightState();
+    if (recomputeInputState()) {
+      inputStreamAccumulatorMs = INPUT_STREAM_INTERVAL_MS;
+    }
+    if (
+      controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE &&
+      !flightState.preflightVisible
+    ) {
+      controlState.flightMode = FLIGHT_CONTROL_MODE_KEYS;
+      persistControlState(controlState, settingsState);
+      updateControlModeUi();
+      setLaunchStatus("Mouse flight released. Keyboard flight active.", "neutral");
+    }
+  }
+  updateControlModeUi();
 });
 
 showPreflight();
@@ -6764,16 +9991,79 @@ function animate() {
   const dt = Math.min(clock.getDelta(), 0.05);
   const nowMs = Date.now();
   const timelineNowMs = performance.now();
+  if (updateMouseFlightSteering(dt)) {
+    inputStreamAccumulatorMs = INPUT_STREAM_INTERVAL_MS;
+  }
   advanceLocalPrediction(dt);
+  updateInputStreaming(dt);
+  syncLocalShipVisual(false, dt);
   applyRemotePlayersInterpolation(timelineNowMs, dt);
 
-  forwardVector.copy(localForward).applyQuaternion(ship.quaternion).normalize();
+  shipForwardVector.copy(localForward).applyQuaternion(ship.quaternion).normalize();
+  shipUpVector.copy(LOCAL_UP_AXIS).applyQuaternion(ship.quaternion).normalize();
 
-  cameraOffset.set(0, 2.8, 8.2).applyQuaternion(ship.quaternion);
+  const cameraSnapAngle =
+    controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE
+      ? CAMERA_MOUSE_SNAP_ANGLE
+      : CAMERA_ORIENTATION_SNAP_ANGLE;
+  if (controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE) {
+    cameraDesiredForward.copy(shipForwardVector);
+    const referenceVelocity = serverVelocity.lengthSq() > 0.25 ? serverVelocity : predictedState.vel;
+    if (referenceVelocity.lengthSq() > 4) {
+      cameraVelocityDirection.copy(referenceVelocity).normalize();
+      const velocityBlend = THREE.MathUtils.clamp(referenceVelocity.length() / 24, 0.35, 0.78);
+      cameraDesiredForward.lerp(cameraVelocityDirection, velocityBlend).normalize();
+    }
+    // Space camera should not recover toward a world "up" when crossing verticals.
+    // Build the camera frame from ship-up projected onto the plane orthogonal to desired forward.
+    cameraReferenceUp.copy(shipUpVector);
+    if (Math.abs(cameraDesiredForward.dot(cameraReferenceUp)) > 0.995) {
+      cameraReferenceUp
+        .set(0, 1, 0)
+        .applyQuaternion(cameraFollowQuaternion)
+        .normalize();
+    }
+    cameraDesiredRight
+      .crossVectors(cameraDesiredForward, cameraReferenceUp)
+      .normalize();
+    if (cameraDesiredRight.lengthSq() < 1e-6) {
+      cameraDesiredRight.set(1, 0, 0).applyQuaternion(cameraFollowQuaternion).normalize();
+    }
+    cameraDesiredUp
+      .crossVectors(cameraDesiredRight, cameraDesiredForward)
+      .normalize();
+    cameraLookMatrix.lookAt(cameraOrigin, cameraDesiredForward, cameraDesiredUp);
+    cameraDesiredQuaternion.setFromRotationMatrix(cameraLookMatrix);
+  } else {
+    cameraDesiredQuaternion.copy(ship.quaternion);
+  }
+  if (
+    !controlState.cameraOrientationInitialized ||
+    cameraFollowQuaternion.angleTo(cameraDesiredQuaternion) > cameraSnapAngle
+  ) {
+    cameraFollowQuaternion.copy(cameraDesiredQuaternion);
+    controlState.cameraOrientationInitialized = true;
+  } else {
+    const cameraLookDamping =
+      controlState.flightMode === FLIGHT_CONTROL_MODE_MOUSE
+        ? CAMERA_MOUSE_LOOK_DAMPING
+        : CAMERA_LOOK_DAMPING;
+    cameraFollowQuaternion.slerp(
+      cameraDesiredQuaternion,
+      1 - Math.exp(-cameraLookDamping * dt)
+    );
+  }
+
+  forwardVector.copy(localForward).applyQuaternion(cameraFollowQuaternion).normalize();
+  cameraUpVector.copy(LOCAL_UP_AXIS).applyQuaternion(cameraFollowQuaternion).normalize();
+
+  cameraOffset.set(0, 2.8, 8.2).applyQuaternion(cameraFollowQuaternion);
   cameraTargetPosition.copy(ship.position).add(cameraOffset);
   camera.position.lerp(cameraTargetPosition, 1 - Math.exp(-6.5 * dt));
-  cameraLookTarget.copy(ship.position).addScaledVector(forwardVector, 4);
+  cameraLookTarget.copy(ship.position).addScaledVector(forwardVector, CAMERA_LOOK_DISTANCE);
+  camera.up.copy(cameraUpVector);
   camera.lookAt(cameraLookTarget);
+  updateMouseAimMarker();
 
   stationBeacon.scale.setScalar(0.96 + 0.04 * Math.sin(nowMs * 0.004));
   stationGlow.material.opacity = 0.05 + 0.03 * (0.5 + 0.5 * Math.sin(nowMs * 0.0032));
