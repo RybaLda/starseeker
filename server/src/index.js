@@ -268,6 +268,27 @@ const BASE_DEFS = [
   }
 ];
 const BASE_BY_ID = Object.fromEntries(BASE_DEFS.map((base) => [base.id, base]));
+const BASE_CAMPAIGN_CHAIN_LABEL = "Frontier Expedition";
+const BASE_CAMPAIGN_STEPS = [
+  {
+    id: "frontier_path_01",
+    baseId: "cinder-gate",
+    label: "Reach Cinder Gate",
+    xpReward: 220
+  },
+  {
+    id: "frontier_path_02",
+    baseId: "veil-orbit",
+    label: "Reach Veil Orbit",
+    xpReward: 280
+  },
+  {
+    id: "frontier_path_03",
+    baseId: "lumen-rest",
+    label: "Reach Lumen Rest",
+    xpReward: 360
+  }
+];
 const TITLE_BANDS = [
   { min: 1, max: 5, title: "Dock Cadet", badgeTier: 1 },
   { min: 6, max: 10, title: "Sector Scout", badgeTier: 2 },
@@ -1080,6 +1101,148 @@ function ensureMissionState(profile) {
   }
 }
 
+function createDefaultBaseCampaignState() {
+  return {
+    index: 0,
+    accepted: false,
+    completedIds: []
+  };
+}
+
+function ensureBaseCampaignState(profile) {
+  if (!profile || typeof profile !== "object") {
+    return createDefaultBaseCampaignState();
+  }
+  const existing =
+    profile.baseCampaign && typeof profile.baseCampaign === "object"
+      ? profile.baseCampaign
+      : createDefaultBaseCampaignState();
+  profile.baseCampaign = {
+    index: clamp(
+      Math.floor(Number(existing.index) || 0),
+      0,
+      BASE_CAMPAIGN_STEPS.length
+    ),
+    accepted: Boolean(existing.accepted),
+    completedIds: Array.isArray(existing.completedIds)
+      ? existing.completedIds.filter((value) => typeof value === "string")
+      : []
+  };
+
+  const discoveredBases = Array.isArray(profile.discoveredBases)
+    ? new Set(profile.discoveredBases)
+    : new Set([STARTER_BASE_ID]);
+  while (profile.baseCampaign.index < BASE_CAMPAIGN_STEPS.length) {
+    const step = BASE_CAMPAIGN_STEPS[profile.baseCampaign.index];
+    if (!step || !discoveredBases.has(step.baseId)) {
+      break;
+    }
+    if (!profile.baseCampaign.completedIds.includes(step.id)) {
+      profile.baseCampaign.completedIds.push(step.id);
+    }
+    profile.baseCampaign.index += 1;
+    profile.baseCampaign.accepted = false;
+  }
+  if (profile.baseCampaign.index >= BASE_CAMPAIGN_STEPS.length) {
+    profile.baseCampaign.accepted = false;
+  }
+  return profile.baseCampaign;
+}
+
+function getCurrentBaseCampaignStep(profile) {
+  const campaignState = ensureBaseCampaignState(profile);
+  return BASE_CAMPAIGN_STEPS[campaignState.index] || null;
+}
+
+function buildBaseCampaignOffer(profile) {
+  const campaignState = ensureBaseCampaignState(profile);
+  const step = BASE_CAMPAIGN_STEPS[campaignState.index];
+  if (!step || campaignState.accepted) {
+    return null;
+  }
+  return {
+    id: step.id,
+    chainId: "frontier-expedition",
+    chainLabel: BASE_CAMPAIGN_CHAIN_LABEL,
+    label: step.label,
+    xpReward: step.xpReward,
+    baseId: step.baseId,
+    baseName: BASE_BY_ID[step.baseId]?.name || step.baseId
+  };
+}
+
+function buildActiveBaseCampaignMission(profile) {
+  const campaignState = ensureBaseCampaignState(profile);
+  const step = BASE_CAMPAIGN_STEPS[campaignState.index];
+  if (!step || !campaignState.accepted) {
+    return null;
+  }
+  return {
+    id: step.id,
+    chainId: "frontier-expedition",
+    chainLabel: BASE_CAMPAIGN_CHAIN_LABEL,
+    label: step.label,
+    progress: profile.discoveredBases.includes(step.baseId) ? 1 : 0,
+    target: 1,
+    xpReward: step.xpReward,
+    baseId: step.baseId,
+    baseName: BASE_BY_ID[step.baseId]?.name || step.baseId
+  };
+}
+
+function acceptBaseCampaignMission(profile, nowMs = Date.now()) {
+  if (!profile) {
+    return null;
+  }
+  const campaignState = ensureBaseCampaignState(profile);
+  const step = BASE_CAMPAIGN_STEPS[campaignState.index];
+  if (!step || campaignState.accepted) {
+    return null;
+  }
+  campaignState.accepted = true;
+  profile.updatedAt = nowMs;
+  markProfilesDirty(nowMs);
+  return {
+    ...step,
+    baseName: BASE_BY_ID[step.baseId]?.name || step.baseId
+  };
+}
+
+function completeBaseCampaignMissionForBase(profile, baseId, nowMs = Date.now()) {
+  if (!profile || !BASE_BY_ID[baseId]) {
+    return null;
+  }
+  const campaignState = ensureBaseCampaignState(profile);
+  const step = BASE_CAMPAIGN_STEPS[campaignState.index];
+  if (!step || !campaignState.accepted || step.baseId !== baseId) {
+    return null;
+  }
+
+  campaignState.accepted = false;
+  if (!campaignState.completedIds.includes(step.id)) {
+    campaignState.completedIds.push(step.id);
+  }
+  campaignState.index += 1;
+  incrementProfileStat(profile, "missionsCompleted", 1, nowMs);
+  addXpToProfile(profile, step.xpReward, nowMs);
+  ensureBaseCampaignState(profile);
+  profile.updatedAt = nowMs;
+  markProfilesDirty(nowMs);
+  const nextStep = getCurrentBaseCampaignStep(profile);
+  return {
+    step: {
+      ...step,
+      baseName: BASE_BY_ID[step.baseId]?.name || step.baseId
+    },
+    nextStep: nextStep
+      ? {
+          ...nextStep,
+          baseName: BASE_BY_ID[nextStep.baseId]?.name || nextStep.baseId
+        }
+      : null
+  };
+}
+
 function createPersistentProfile(profileId, seedProfile = {}) {
   const profile = {
     id: profileId,
@@ -1093,10 +1256,12 @@ function createPersistentProfile(profileId, seedProfile = {}) {
     homeBaseId: STARTER_BASE_ID,
     stats: createDefaultProfileStats(),
     missions: {},
+    baseCampaign: createDefaultBaseCampaignState(),
     createdAt: Date.now(),
     updatedAt: Date.now()
   };
   ensureMissionState(profile);
+  ensureBaseCampaignState(profile);
   return profile;
 }
 
@@ -1323,6 +1488,7 @@ function getOrCreatePersistentProfile(profileId, seedProfile = {}) {
     ...(profile.stats && typeof profile.stats === "object" ? profile.stats : {})
   };
   ensureMissionState(profile);
+  ensureBaseCampaignState(profile);
   recalculateProfileRank(profile);
   return profile;
 }
@@ -1481,6 +1647,10 @@ function buildActiveMissions(profile) {
       xpReward: mission.xpReward
     });
   }
+  const baseCampaignMission = buildActiveBaseCampaignMission(profile);
+  if (baseCampaignMission) {
+    result.push(baseCampaignMission);
+  }
   return result;
 }
 
@@ -1512,7 +1682,8 @@ function buildProfileSnapshot(profile) {
       missionsCompleted: profile.stats.missionsCompleted,
       basesDiscovered: profile.stats.basesDiscovered
     },
-    activeMissions: buildActiveMissions(profile)
+    activeMissions: buildActiveMissions(profile),
+    availableBaseMission: buildBaseCampaignOffer(profile)
   };
 }
 
@@ -1581,6 +1752,22 @@ function getBaseSpawnTransform(baseId) {
   return {
     pos: clampPointToWorld(
       addVec3(base.pos, scaleVec3(toCenter, 14))
+    ),
+    vel: { x: 0, y: 0, z: 0 },
+    quat: { x: 0, y: 0, z: 0, w: 1 }
+  };
+}
+
+function getBaseDockedTransform(baseId) {
+  const base = getBaseDefinition(baseId);
+  const toCenter = normalizeVec3(subtractVec3(DEPOSIT_POINT, base.pos), {
+    x: 0,
+    y: 0,
+    z: 1
+  });
+  return {
+    pos: clampPointToWorld(
+      addVec3(base.pos, scaleVec3(toCenter, Math.min(BASE_DOCK_RADIUS - 1.1, 4.8)))
     ),
     vel: { x: 0, y: 0, z: 0 },
     quat: { x: 0, y: 0, z: 0, w: 1 }
@@ -2833,10 +3020,43 @@ function updatePlayerBaseDiscovery(player, nowMs) {
   if (!discoverBaseForProfile(profile, nearbyBase.id, nowMs)) {
     return;
   }
+  const baseCampaignCompletion = completeBaseCampaignMissionForBase(
+    profile,
+    nearbyBase.id,
+    nowMs
+  );
   syncPlayerFromProfile(player, profile);
   finalizeProfileProgress(player, nowMs);
   sendBaseState(player, `Discovered ${nearbyBase.name}.`);
-  sendProfileState(player, `Discovered ${nearbyBase.name}.`);
+  if (baseCampaignCompletion?.nextStep) {
+    sendProfileState(
+      player,
+      `Expedition complete. New lead unlocked: ${baseCampaignCompletion.nextStep.baseName}.`
+    );
+  } else if (baseCampaignCompletion) {
+    sendProfileState(player, "Expedition complete. All frontier relays are charted.");
+  } else {
+    sendProfileState(player, `Discovered ${nearbyBase.name}.`);
+  }
+}
+
+function acceptPlayerBaseMission(player, nowMs = Date.now()) {
+  const profile = getPersistentProfileForPlayer(player);
+  if (!profile) {
+    return;
+  }
+  const acceptedStep = acceptBaseCampaignMission(profile, nowMs);
+  syncPlayerFromProfile(player, profile);
+  if (acceptedStep) {
+    sendProfileState(player, `Expedition accepted. Reach ${acceptedStep.baseName}.`);
+    return;
+  }
+  const activeMission = buildActiveBaseCampaignMission(profile);
+  if (activeMission) {
+    sendProfileState(player, `Expedition to ${activeMission.baseName} is already active.`);
+    return;
+  }
+  sendProfileState(player, "No new frontier leads right now.");
 }
 
 function setPlayerHomeBase(player, baseId, nowMs = Date.now()) {
@@ -2880,7 +3100,7 @@ function teleportPlayerToBase(player, baseId, nowMs = Date.now()) {
     sendBaseError(player, `You are already docked at ${targetBase.name}.`);
     return;
   }
-  applySpawnTransform(player, getBaseSpawnTransform(targetBase.id));
+  applySpawnTransform(player, getBaseDockedTransform(targetBase.id));
   incrementPlayerProfileStat(player, "teleportsUsed", 1, nowMs);
   sendBaseState(player, `Teleported to ${targetBase.name}.`);
   sendProfileState(player, `Teleported to ${targetBase.name}.`);
@@ -5110,6 +5330,8 @@ function buildSnapshot(nowMs, viewer) {
 
 function buildBasesSnapshot(viewer) {
   const profile = getPersistentProfileForPlayer(viewer);
+  const activeBaseMission = buildActiveBaseCampaignMission(profile);
+  const missionTargetBaseId = activeBaseMission?.baseId || null;
   const discoveredBases = Array.isArray(profile?.discoveredBases)
     ? new Set(profile.discoveredBases)
     : new Set([STARTER_BASE_ID]);
@@ -5120,13 +5342,15 @@ function buildBasesSnapshot(viewer) {
   for (let i = 0; i < BASE_DEFS.length; i += 1) {
     const base = BASE_DEFS[i];
     const discovered = discoveredBases.has(base.id);
+    const missionTarget = missionTargetBaseId === base.id;
     bases[base.id] = {
       id: base.id,
-      name: discovered ? base.name : "Unknown Relay",
+      name: discovered || missionTarget ? base.name : "Unknown Relay",
       pos: base.pos,
       variant: base.variant,
       colors: base.colors,
       discovered,
+      missionTarget,
       isHome: profile?.homeBaseId === base.id,
       docked: currentBase?.id === base.id,
       canSetHome: discovered && profile?.homeBaseId !== base.id,
@@ -5552,6 +5776,11 @@ wss.on("connection", (socket, request) => {
 
     if (message.type === "set_home_base") {
       setPlayerHomeBase(currentPlayer, message.baseId, nowMs);
+      return;
+    }
+
+    if (message.type === "accept_base_mission") {
+      acceptPlayerBaseMission(currentPlayer, nowMs);
       return;
     }
 

@@ -114,6 +114,7 @@ const TRANSLATIONS = {
     "ui.public": "Public",
     "ui.copy": "Copy",
     "ui.join": "Join",
+    "ui.accept": "Accept",
     "ui.launch": "Launch",
     "ui.career": "Dossier",
     "ui.settings": "Settings",
@@ -140,6 +141,7 @@ const TRANSLATIONS = {
     "ui.allChainsCompleted": "All current chains completed.",
     "ui.none": "none",
     "ui.home": "Home",
+    "ui.objective": "Objective",
     "ui.docked": "Docked",
     "ui.undiscovered": "undiscovered",
     "ui.discovered": "discovered",
@@ -217,6 +219,7 @@ const TRANSLATIONS = {
     "ui.public": "Общий мир",
     "ui.copy": "Копировать",
     "ui.join": "Присоединиться",
+    "ui.accept": "Принять",
     "ui.launch": "Вылет",
     "ui.career": "Досье",
     "ui.settings": "Настройки",
@@ -243,6 +246,7 @@ const TRANSLATIONS = {
     "ui.allChainsCompleted": "Все текущие цепочки завершены.",
     "ui.none": "нет",
     "ui.home": "Дом",
+    "ui.objective": "Цель",
     "ui.docked": "На базе",
     "ui.undiscovered": "не открыта",
     "ui.discovered": "открыта",
@@ -320,6 +324,7 @@ const TRANSLATIONS = {
     "ui.public": "Público",
     "ui.copy": "Copiar",
     "ui.join": "Unirse",
+    "ui.accept": "Aceptar",
     "ui.launch": "Salida",
     "ui.career": "Dosier",
     "ui.settings": "Ajustes",
@@ -346,6 +351,7 @@ const TRANSLATIONS = {
     "ui.allChainsCompleted": "Todas las cadenas actuales están completadas.",
     "ui.none": "ninguno",
     "ui.home": "Base",
+    "ui.objective": "Objetivo",
     "ui.docked": "Atracado",
     "ui.undiscovered": "sin descubrir",
     "ui.discovered": "descubierta",
@@ -661,6 +667,9 @@ function localizeRuntimeText(text) {
     "Charging long-range transfer...": currentLanguage === "ru"
       ? "Зарядка дальнего перехода..."
       : "Cargando transferencia de largo alcance...",
+    "Accepting expedition lead...": currentLanguage === "ru"
+      ? "Принятие экспедиционного задания..."
+      : "Aceptando misión de expedición...",
     "Account forgotten. Sign in or create a new account.": currentLanguage === "ru"
       ? "Аккаунт забыт. Войдите или создайте новый."
       : "Cuenta olvidada. Inicia sesión o crea una nueva.",
@@ -748,6 +757,9 @@ function localizeRuntimeText(text) {
     "Base operation failed.": currentLanguage === "ru"
       ? "Операция базы не выполнена."
       : "La operación de base falló.",
+    "No new frontier leads right now.": currentLanguage === "ru"
+      ? "Сейчас новых дальних наводок нет."
+      : "Ahora no hay nuevas pistas fronterizas.",
     "Returned to the public sector.": currentLanguage === "ru"
       ? "Вы вернулись в общий сектор."
       : "Has vuelto al sector público.",
@@ -827,6 +839,30 @@ function localizeRuntimeText(text) {
     return currentLanguage === "ru"
       ? `Выполнен телепорт к ${match[1]}.`
       : `Teletransportado a ${match[1]}.`;
+  }
+  match = source.match(/^Expedition accepted\. Reach (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Экспедиция принята. Доберитесь до ${match[1]}.`
+      : `Expedición aceptada. Llega a ${match[1]}.`;
+  }
+  match = source.match(/^Expedition to (.+) is already active\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Экспедиция к ${match[1]} уже активна.`
+      : `La expedición a ${match[1]} ya está activa.`;
+  }
+  match = source.match(/^Expedition complete\. New lead unlocked: (.+)\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? `Экспедиция завершена. Открыта новая наводка: ${match[1]}.`
+      : `Expedición completada. Nueva pista desbloqueada: ${match[1]}.`;
+  }
+  match = source.match(/^Expedition complete\. All frontier relays are charted\.$/);
+  if (match) {
+    return currentLanguage === "ru"
+      ? "Экспедиция завершена. Все дальние станции нанесены на карту."
+      : "Expedición completada. Todas las estaciones fronterizas ya están cartografiadas.";
   }
   match = source.match(/^Party code ready: ([A-Z0-9]{6})$/);
   if (match) {
@@ -1706,6 +1742,35 @@ homeLabel.style.marginTop = "2px";
 homeLabel.style.textAlign = "center";
 homeMarker.append(homeArrow, homeLabel);
 document.body.appendChild(homeMarker);
+
+const missionMarker = document.createElement("div");
+missionMarker.id = "mission-marker";
+missionMarker.style.position = "fixed";
+missionMarker.style.display = "none";
+missionMarker.style.transform = "translate(-50%, -50%)";
+missionMarker.style.padding = "4px 8px";
+missionMarker.style.border = "1px solid rgba(255, 205, 140, 0.56)";
+missionMarker.style.borderRadius = "8px";
+missionMarker.style.background = "rgba(25, 18, 10, 0.78)";
+missionMarker.style.color = "#ffd7a2";
+missionMarker.style.pointerEvents = "none";
+missionMarker.style.fontFamily = "monospace";
+missionMarker.style.fontSize = "11px";
+missionMarker.style.lineHeight = "1.2";
+missionMarker.style.zIndex = "11";
+
+const missionArrow = document.createElement("div");
+missionArrow.textContent = "▲";
+missionArrow.style.fontSize = "13px";
+missionArrow.style.textAlign = "center";
+missionArrow.style.transformOrigin = "50% 50%";
+
+const missionLabel = document.createElement("div");
+missionLabel.textContent = t("ui.objective").toUpperCase();
+missionLabel.style.marginTop = "2px";
+missionLabel.style.textAlign = "center";
+missionMarker.append(missionArrow, missionLabel);
+document.body.appendChild(missionMarker);
 
 const impactOverlay = document.createElement("div");
 impactOverlay.style.position = "fixed";
@@ -2851,7 +2916,8 @@ function createEmptyProfileSnapshot() {
       missionsCompleted: 0,
       basesDiscovered: 0
     },
-    activeMissions: []
+    activeMissions: [],
+    availableBaseMission: null
   };
 }
 
@@ -3441,7 +3507,15 @@ function buildBaseCoreGeometry(variant, palette) {
 function getBasePalette(baseState) {
   const colors = baseState?.colors || {};
   const discovered = Boolean(baseState?.discovered);
+  const missionTarget = Boolean(baseState?.missionTarget);
   if (!discovered) {
+    if (missionTarget) {
+      return {
+        hull: 0x6d5540,
+        trim: 0xd9ab72,
+        glow: 0xffcf94
+      };
+    }
     return {
       hull: 0x415160,
       trim: 0x748598,
@@ -3503,7 +3577,7 @@ function applyBaseVisualState(baseVisual, baseState) {
     Number(baseState.pos?.y) || 0,
     Number(baseState.pos?.z) || 0
   );
-  const opacity = baseState.discovered ? 1 : 0.4;
+  const opacity = baseState.discovered ? 1 : baseState.missionTarget ? 0.72 : 0.4;
   for (let i = 0; i < baseVisual.materials.length; i += 1) {
     const material = baseVisual.materials[i];
     material.opacity = opacity;
@@ -3518,20 +3592,24 @@ function applyBaseVisualState(baseVisual, baseState) {
     }
     if ("emissive" in material) {
       material.emissive.setHex(i === baseVisual.materials.length - 1 ? palette.glow : palette.hull);
-      material.emissiveIntensity = baseState.discovered ? 0.24 : 0.08;
+      material.emissiveIntensity = baseState.discovered ? 0.24 : baseState.missionTarget ? 0.16 : 0.08;
     }
   }
 
   if (baseVisual.glow?.material) {
     baseVisual.glow.material.color.setHex(palette.glow);
-    baseVisual.glow.material.opacity = baseState.discovered ? 0.08 : 0.03;
+    baseVisual.glow.material.opacity = baseState.discovered
+      ? 0.08
+      : baseState.missionTarget
+        ? 0.075
+        : 0.03;
   }
   if (baseVisual.depositRing?.material) {
     baseVisual.depositRing.material.color.setHex(
       baseState.isHome ? 0x8fe6ff : palette.glow
     );
     baseVisual.depositRing.material.opacity =
-      baseState.docked ? 0.34 : baseState.discovered ? 0.18 : 0.06;
+      baseState.docked ? 0.34 : baseState.discovered ? 0.18 : baseState.missionTarget ? 0.14 : 0.06;
   }
 }
 
@@ -3900,6 +3978,7 @@ function createRemoteShipMesh() {
 const HOME_POINT = DEPOSIT_POINT.clone();
 const HOME_MARKER_RADIUS = 10000;
 const projectedHome = new THREE.Vector3();
+const projectedMission = new THREE.Vector3();
 
 function wrapToSpan(value, span, halfSpan) {
   return ((((value + halfSpan) % span) + span) % span) - halfSpan;
@@ -4365,7 +4444,8 @@ function translateMissionChainLabel(label) {
     "Salvage Contracts": { ru: "Контракты на сбор", es: "Contratos de rescate" },
     "Depot Contracts": { ru: "Контракты на сдачу", es: "Contratos de depósito" },
     "Excavation Contracts": { ru: "Контракты на добычу", es: "Contratos de excavación" },
-    "Exploration Tasks": { ru: "Задачи исследования", es: "Tareas de exploración" }
+    "Exploration Tasks": { ru: "Задачи исследования", es: "Tareas de exploración" },
+    "Frontier Expedition": { ru: "Экспедиция к базам", es: "Expedición fronteriza" }
   };
   return map[label]?.[currentLanguage] || label;
 }
@@ -4388,7 +4468,10 @@ function translateMissionLabel(label) {
     "Discover 1 frontier base": { ru: "Откройте 1 дальнюю базу", es: "Descubre 1 base fronteriza" },
     "Discover 2 frontier bases": { ru: "Откройте 2 дальние базы", es: "Descubre 2 bases fronterizas" },
     "Set a new home base": { ru: "Назначьте новую домашнюю базу", es: "Fija una nueva base principal" },
-    "Use a long-range teleport": { ru: "Используйте дальний телепорт", es: "Usa un teletransporte de largo alcance" }
+    "Use a long-range teleport": { ru: "Используйте дальний телепорт", es: "Usa un teletransporte de largo alcance" },
+    "Reach Cinder Gate": { ru: "Доберитесь до Cinder Gate", es: "Llega a Cinder Gate" },
+    "Reach Veil Orbit": { ru: "Доберитесь до Veil Orbit", es: "Llega a Veil Orbit" },
+    "Reach Lumen Rest": { ru: "Доберитесь до Lumen Rest", es: "Llega a Lumen Rest" }
   };
   return map[label]?.[currentLanguage] || label;
 }
@@ -5879,6 +5962,17 @@ function sendTeleportBase(baseId) {
   updateCareerPanel();
 }
 
+function sendAcceptBaseMission() {
+  if (!socket || socket.readyState !== WebSocket.OPEN) {
+    setCareerStatus("Server is disconnected.", "error");
+    updateCareerPanel();
+    return;
+  }
+  socket.send(JSON.stringify({ type: "accept_base_mission" }));
+  setCareerStatus("Accepting expedition lead...", "neutral");
+  updateCareerPanel();
+}
+
 function renderCareerPanel() {
   const visible = !flightState.preflightVisible && flightState.serverConnected;
   careerToggleButton.style.display = visible ? "block" : "none";
@@ -6025,11 +6119,51 @@ function renderCareerPanel() {
     missionsBody.style.gap = "6px";
 
     const missions = Array.isArray(profile.activeMissions) ? profile.activeMissions : [];
+    const availableBaseMission =
+      profile.availableBaseMission && typeof profile.availableBaseMission === "object"
+        ? profile.availableBaseMission
+        : null;
+
+    if (availableBaseMission) {
+      const offerRow = document.createElement("div");
+      offerRow.style.padding = "6px 7px";
+      offerRow.style.borderRadius = "8px";
+      offerRow.style.background = "rgba(16, 26, 39, 0.72)";
+      offerRow.style.border = "1px solid rgba(160, 206, 255, 0.26)";
+
+      const label = document.createElement("div");
+      label.textContent = translateMissionLabel(availableBaseMission.label);
+      label.style.color = "#eef7ff";
+      offerRow.appendChild(label);
+
+      const meta = document.createElement("div");
+      meta.textContent = `${translateMissionChainLabel(availableBaseMission.chainLabel)} · +${availableBaseMission.xpReward} XP`;
+      meta.style.marginTop = "2px";
+      meta.style.color = "#9bc3e2";
+      offerRow.appendChild(meta);
+
+      const acceptButton = document.createElement("button");
+      acceptButton.type = "button";
+      acceptButton.textContent = t("ui.accept");
+      stylePartyButton(acceptButton);
+      acceptButton.style.marginTop = "6px";
+      acceptButton.style.padding = "4px 8px";
+      acceptButton.style.fontSize = "10px";
+      acceptButton.addEventListener("click", () => {
+        sendAcceptBaseMission();
+      });
+      offerRow.appendChild(acceptButton);
+
+      missionsBody.appendChild(offerRow);
+    }
+
     if (missions.length === 0) {
       const empty = document.createElement("div");
       empty.textContent = t("ui.allChainsCompleted");
       empty.style.color = "#9bc3e2";
-      missionsBody.appendChild(empty);
+      if (!availableBaseMission) {
+        missionsBody.appendChild(empty);
+      }
     }
 
     for (let i = 0; i < missions.length; i += 1) {
@@ -6097,6 +6231,12 @@ function renderCareerPanel() {
     basesBody.appendChild(summary);
 
     const sortedBases = Object.values(basesState.items || {}).sort((left, right) => {
+      if (left.missionTarget && !right.missionTarget) {
+        return -1;
+      }
+      if (right.missionTarget && !left.missionTarget) {
+        return 1;
+      }
       if (left.id === profile.homeBaseId) {
         return -1;
       }
@@ -6124,6 +6264,9 @@ function renderCareerPanel() {
       if (base.isHome) {
         flags.push("home");
       }
+      if (base.missionTarget) {
+        flags.push("target");
+      }
       if (base.docked) {
         flags.push("docked");
       }
@@ -6134,6 +6277,7 @@ function renderCareerPanel() {
         ? flags
             .map((flag) => {
               if (flag === "home") return t("ui.home").toLowerCase();
+              if (flag === "target") return t("ui.objective").toLowerCase();
               if (flag === "docked") return t("ui.docked").toLowerCase();
               if (flag === "undiscovered") return t("ui.undiscovered");
               return flag;
@@ -6787,9 +6931,29 @@ function syncProfileSnapshot(profileSnapshot, message = null, tone = "neutral") 
           label: String(mission?.label || "Unknown contract"),
           progress: Math.max(0, Number(mission?.progress) || 0),
           target: Math.max(1, Number(mission?.target) || 1),
-          xpReward: Math.max(0, Number(mission?.xpReward) || 0)
+          xpReward: Math.max(0, Number(mission?.xpReward) || 0),
+          baseId: typeof mission?.baseId === "string" ? mission.baseId : null,
+          baseName: typeof mission?.baseName === "string" ? mission.baseName : null
         }))
-      : []
+      : [],
+    availableBaseMission:
+      profileSnapshot.availableBaseMission && typeof profileSnapshot.availableBaseMission === "object"
+        ? {
+            id: String(profileSnapshot.availableBaseMission.id || ""),
+            chainId: String(profileSnapshot.availableBaseMission.chainId || ""),
+            chainLabel: String(profileSnapshot.availableBaseMission.chainLabel || "Contracts"),
+            label: String(profileSnapshot.availableBaseMission.label || "Unknown contract"),
+            xpReward: Math.max(0, Number(profileSnapshot.availableBaseMission.xpReward) || 0),
+            baseId:
+              typeof profileSnapshot.availableBaseMission.baseId === "string"
+                ? profileSnapshot.availableBaseMission.baseId
+                : null,
+            baseName:
+              typeof profileSnapshot.availableBaseMission.baseName === "string"
+                ? profileSnapshot.availableBaseMission.baseName
+                : null
+          }
+        : null
   };
   if (!nextProfile.discoveredBases.includes(STARTER_BASE_ID)) {
     nextProfile.discoveredBases.unshift(STARTER_BASE_ID);
@@ -6839,8 +7003,17 @@ function updateBaseVisuals(nowMs) {
     }
     const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.0025 + state.pulseSeed);
     if (state.glow?.material) {
-      state.glow.material.opacity =
-        (baseState.discovered ? 0.04 : 0.02) + pulse * (baseState.discovered ? 0.04 : 0.02);
+      const baseGlowOpacity = baseState.discovered
+        ? 0.04
+        : baseState.missionTarget
+          ? 0.05
+          : 0.02;
+      const pulseGlowOpacity = baseState.discovered
+        ? 0.04
+        : baseState.missionTarget
+          ? 0.05
+          : 0.02;
+      state.glow.material.opacity = baseGlowOpacity + pulse * pulseGlowOpacity;
     }
     if (state.depositRing?.material) {
       const baseOpacity = baseState.docked
@@ -6849,7 +7022,9 @@ function updateBaseVisuals(nowMs) {
           ? 0.18
           : baseState.discovered
             ? 0.12
-            : 0.05;
+            : baseState.missionTarget
+              ? 0.09
+              : 0.05;
       state.depositRing.material.opacity = baseOpacity + pulse * 0.06;
     }
   }
@@ -7100,6 +7275,83 @@ function updateHomeMarker() {
   homeMarker.style.display = "block";
 }
 
+function getActiveBaseMissionTarget() {
+  const bases = Object.values(careerState.bases.items || {});
+  for (let i = 0; i < bases.length; i += 1) {
+    const base = bases[i];
+    if (base?.missionTarget && base.pos) {
+      return base;
+    }
+  }
+  return null;
+}
+
+function updateMissionMarker() {
+  const targetBase = getActiveBaseMissionTarget();
+  if (!targetBase?.pos) {
+    missionMarker.style.display = "none";
+    return;
+  }
+
+  const missionWorldPoint = projectedMission.set(
+    Number(targetBase.pos.x) || 0,
+    Number(targetBase.pos.y) || 0,
+    Number(targetBase.pos.z) || 0
+  );
+  const distance = ship.position.distanceTo(missionWorldPoint);
+  if (distance > HOME_MARKER_RADIUS) {
+    missionMarker.style.display = "none";
+    return;
+  }
+
+  projectedMission.copy(missionWorldPoint).project(camera);
+  if (
+    !Number.isFinite(projectedMission.x) ||
+    !Number.isFinite(projectedMission.y) ||
+    !Number.isFinite(projectedMission.z)
+  ) {
+    missionMarker.style.display = "none";
+    return;
+  }
+
+  let markerX = projectedMission.x;
+  let markerY = projectedMission.y;
+  if (projectedMission.z < 0) {
+    markerX = -markerX;
+    markerY = -markerY;
+  }
+
+  const marginX = 0.88;
+  const marginY = 0.8;
+  const offscreen =
+    projectedMission.z <= 0 ||
+    projectedMission.z >= 1 ||
+    Math.abs(markerX) > marginX ||
+    Math.abs(markerY) > marginY;
+
+  if (offscreen) {
+    const absX = Math.abs(markerX) || 0.0001;
+    const absY = Math.abs(markerY) || 0.0001;
+    const edgeScale = Math.min(marginX / absX, marginY / absY);
+    markerX *= edgeScale;
+    markerY *= edgeScale;
+
+    const angleRad = Math.atan2(markerY, markerX);
+    missionArrow.textContent = "▲";
+    missionArrow.style.transform = `rotate(${angleRad + Math.PI / 2}rad)`;
+  } else {
+    missionArrow.textContent = "◆";
+    missionArrow.style.transform = "none";
+  }
+
+  const screenX = (markerX * 0.5 + 0.5) * window.innerWidth;
+  const screenY = (-markerY * 0.5 + 0.5) * window.innerHeight;
+  missionMarker.style.left = `${screenX}px`;
+  missionMarker.style.top = `${screenY}px`;
+  missionLabel.textContent = `${t("ui.objective").toUpperCase()} · ${formatBaseName(targetBase)} ${Math.round(distance)}u`;
+  missionMarker.style.display = "block";
+}
+
 function projectScannerPoint(worldPosition, maxRadiusPx) {
   scannerInverseQuaternion.copy(ship.quaternion).invert();
   scannerLocalVector
@@ -7225,9 +7477,31 @@ function updateScanner() {
   );
 
   const bases = Object.values(careerState.bases.items || {});
+  const missionTargetBase = bases.find((base) => base?.missionTarget && base.pos) || null;
+  if (missionTargetBase) {
+    drawScannerDiamond(
+      ctx,
+      cx,
+      cy,
+      projectScannerPoint(
+        new THREE.Vector3(
+          Number(missionTargetBase.pos.x) || 0,
+          Number(missionTargetBase.pos.y) || 0,
+          Number(missionTargetBase.pos.z) || 0
+        ),
+        radius - 8
+      ),
+      "#ffcf94"
+    );
+  }
   for (let i = 0; i < bases.length; i += 1) {
     const base = bases[i];
-    if (!base?.discovered || base.id === careerState.profile.homeBaseId || !base.pos) {
+    if (
+      !base?.discovered ||
+      base.id === careerState.profile.homeBaseId ||
+      base.id === missionTargetBase?.id ||
+      !base.pos
+    ) {
       continue;
     }
     drawScannerDot(
@@ -10084,6 +10358,7 @@ function animate() {
   updateStarLayers(camera.position);
   updateNearFieldStars(dt);
   updateHomeMarker();
+  updateMissionMarker();
   updateHud();
   updatePlayersPanel();
   flushCareerPanelIfNeeded();
